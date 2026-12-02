@@ -261,7 +261,8 @@ def build_letter(
     body = [hook + claim_sentence(ranked[0])] if ranked else []
     if len(ranked) > 1:
         body.append(
-            claim_sentence(ranked[1]) + f" I'd like to bring that kind of work to {company}."
+            claim_sentence(ranked[1], lead=ranked[1].organization != ranked[0].organization)
+            + f" I'd like to bring that kind of work to {company}."
         )
     elif ranked:
         body[-1] += f" I'd like to bring that kind of work to {company}."

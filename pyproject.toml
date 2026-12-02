@@ -19,6 +19,9 @@ dependencies = [
 [project.optional-dependencies]
 # M10 only (real model calls, after explicit approval - see docs/CONNECTING.md).
 anthropic = ["anthropic>=1.0,<2"]
+# Optional local AI-text detectors (careeros apply detect). Install CPU PyTorch first:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+detectors = ["torch>=2.3", "transformers>=4.44,<5", "huggingface_hub>=0.24"]
 dev = [
   "pytest>=8.0,<9",
   "pytest-cov>=5.0,<7",
@@ -56,3 +59,8 @@ strict = true
 mypy_path = "src"
 packages = ["careeros"]
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# Optional extras (detectors, anthropic) are imported lazily and may be absent.
+module = ["torch", "torch.*", "transformers", "transformers.*", "anthropic"]
+ignore_missing_imports = true

@@ -62,3 +62,22 @@ def approve(
         f"Approval recorded: {rec.provider} {rec.models}, ${rec.monthly_cap_usd:.2f}/month,"
         f" expires {rec.expires_at:%Y-%m-%d}. This alone enables nothing."
     )
+
+
+@real_app.command("set-key")
+def set_key() -> None:
+    """Store your Anthropic API key on THIS computer (hidden prompt; file mode 0600,
+    outside any git repository). In a cloud session use the environment settings."""
+    import os
+
+    from careeros.llm.real.anthropic_adapter import KEY_FILE
+
+    key = str(typer.prompt("Anthropic API key", hide_input=True)).strip()
+    if not key.startswith("sk-ant-"):
+        typer.secho("That does not look like an Anthropic key (sk-ant-...).", err=True)
+        raise typer.Exit(2)
+    KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(key + "\n")
+    typer.echo(f"Saved to {KEY_FILE} (readable only by you). Run `careeros real check`.")

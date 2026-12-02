@@ -95,7 +95,7 @@ def test_dashboard_escapes_and_stays_local(world: AppContext) -> None:
     html = path.read_text()
     assert path.parent == world.data_dir
     assert "<script>x" not in html and "&lt;script&gt;" in html
-    assert "<script" not in html.lower().replace("&lt;script", "")
+    assert html.lower().count("<script") == 1  # only the dashboard's own sort/filter script
 
 
 def test_snapshot_round_trip(world: AppContext, tmp_path: Path) -> None:

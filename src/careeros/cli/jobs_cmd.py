@@ -311,3 +311,37 @@ def batch_cmd(
                 f"{style.score if style else '-'}/100, resume pages {pkg.resume_pages}"
             )
     typer.echo(f"Prepared {done} package(s). Review them before submitting anything.")
+
+
+@jobs_app.command("reanalyze")
+def reanalyze_cmd(config_dir: ConfigDirOpt = None) -> None:
+    """Re-run the deterministic analysis on every open job (after rule updates)."""
+    cfg = load(config_dir)
+    with open_context(cfg) as ctx:
+        jobs = ctx.jobs.list_jobs(status=JobStatus.OPEN)
+        for j in jobs:
+            if j.id is not None:
+                analyze_job(ctx, j.id)
+    typer.echo(f"Re-analyzed {len(jobs)} open job(s).")
+
+
+@apply_app.command("detect")
+def detect_cmd(
+    paths: Annotated[list[Path], typer.Argument(help="Text/Markdown files, or export dirs.")],
+) -> None:
+    """Score cover letters/answers with local open-source AI-text detectors (optional)."""
+    from careeros.quality.detectors import Detectors, available
+
+    if not available():
+        typer.echo("Detectors not installed. See src/careeros/quality/detectors.py.")
+        raise typer.Exit(1)
+    files: list[Path] = []
+    for p in paths:
+        files += (
+            sorted(p.glob("cover_letter.md")) + sorted(p.glob("answers.md")) if p.is_dir() else [p]
+        )
+    det = Detectors()
+    for f in files:
+        scores = det.score(f.read_text(encoding="utf-8"))
+        typer.echo(f"{f}: " + ", ".join(f"{s.detector} {s.p_ai:.2f}" for s in scores))
+    typer.echo("P(AI) from open-source detectors; noisy, and they also flag human writing.")

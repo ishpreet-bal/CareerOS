@@ -41,6 +41,11 @@ export CAREEROS_DATA_DIR=/tmp/careeros-demo      # throwaway, synthetic
 .venv/bin/careeros init
 ```
 
+Everyday use (your own profile and config): **`careeros run`** - discover jobs, check
+eligibility, rank (target roles first), tailor packages for the top matches (one-page
+Jake's resume PDF, cover letter, answers, apply kit, report), and refresh the dashboard at
+`<data dir>/dashboard.html`. You submit; then `careeros app update <id> submitted`.
+
 End-to-end with the synthetic example profile and saved job-board responses:
 
 ```bash

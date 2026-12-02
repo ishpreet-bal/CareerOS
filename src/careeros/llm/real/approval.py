@@ -13,7 +13,6 @@ closed until the M10 change described in ``docs/CONNECTING.md`` is made and revi
 from __future__ import annotations
 
 import importlib.util
-import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -25,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from careeros.core.config import AppConfig, ModelProfile
 from careeros.core.errors import CareerOSError
 from careeros.llm.contracts import RealExecutionBlockedError
-from careeros.llm.real.anthropic_adapter import API_KEY_ENV
+from careeros.llm.real.anthropic_adapter import API_KEY_ENV, KEY_FILE, load_api_key
 
 APPROVAL_FILE = Path("approvals") / "real-execution.yaml"
 KILL_FILE = "KILL"
@@ -168,9 +167,10 @@ def readiness(cfg: AppConfig, data_dir: Path, provider: str = "anthropic") -> li
     out.append(
         Check(
             "API key",
-            bool(os.environ.get(API_KEY_ENV)),
-            f"${API_KEY_ENV} {'is set' if os.environ.get(API_KEY_ENV) else 'is not set'}"
-            " (value never shown)",
+            bool(load_api_key()),
+            f"${API_KEY_ENV} or {KEY_FILE} "
+            + ("found" if load_api_key() else "not found")
+            + " (value never shown)",
         )
     )
     out.append(

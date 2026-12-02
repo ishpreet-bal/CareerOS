@@ -23,8 +23,10 @@ Design notes:
 
 from __future__ import annotations
 
+import os
 import re
 import time
+from pathlib import Path
 from typing import Any, ClassVar
 
 from careeros.core.config import Effort, ModelProfile
@@ -44,12 +46,26 @@ API_EFFORT: dict[Effort, str] = {
     "max": "max",
 }
 API_KEY_ENV = "ANTHROPIC_API_KEY"
+#: Where `careeros real set-key` stores the key on your own computer (0600, outside git).
+KEY_FILE = Path("~/.config/careeros/anthropic_api_key").expanduser()
+
+
+def load_api_key() -> str | None:
+    """$ANTHROPIC_API_KEY, else the key file written by `careeros real set-key`."""
+    env = os.environ.get(API_KEY_ENV)
+    if env:
+        return env
+    try:
+        key = KEY_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return key or None
 
 
 def _default_client(timeout_s: float) -> Any:
-    import anthropic  # type: ignore[import-not-found,unused-ignore]  # optional extra
+    import anthropic  # optional extra
 
-    return anthropic.Anthropic(max_retries=0, timeout=timeout_s)
+    return anthropic.Anthropic(api_key=load_api_key(), max_retries=0, timeout=timeout_s)
 
 
 class AnthropicAdapter:

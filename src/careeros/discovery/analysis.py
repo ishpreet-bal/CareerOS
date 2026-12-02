@@ -109,7 +109,19 @@ def graduation_window(text: str) -> str | None:
     return None
 
 
-def degree_requirement(text: str) -> str | None:
+def degree_requirement(text: str, title: str = "") -> str | None:
+    """Lowest degree level the posting accepts (bachelor < master < phd), or None."""
+    listed = re.search(r"Degrees: ([^.\n]+)\.", text)  # SimplifyJobs listing data
+    if listed:
+        got = listed.group(1).lower()
+        if "bachelor" in got or "associate" in got:
+            return "bachelor"
+        if "master" in got or "mba" in got:
+            return "master"
+        if "phd" in got:
+            return "phd"
+    if re.search(r"(?<![a-z])ph\.?d(?![a-z])", title.lower()):
+        return "phd"
     low = text.lower()
     if re.search(r"\b(ph\.?d|doctora)", low) and re.search(
         r"(pursuing|enrolled).{0,30}ph\.?d", low
@@ -201,7 +213,7 @@ def analyze(title: str, text: str) -> JobAnalysis:
         required_skills=sorted(required),
         preferred_skills=sorted(preferred),
         keywords=kw,
-        degree_requirements=degree_requirement(text),
+        degree_requirements=degree_requirement(text, title),
         graduation_window=graduation_window(text),
         work_auth_requirements=work_auth_requirements(text),
         responsibilities=responsibilities,

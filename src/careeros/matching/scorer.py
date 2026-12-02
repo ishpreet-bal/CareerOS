@@ -1,10 +1,12 @@
 """Deterministic job/profile matching (M7): TF-IDF similarity plus explainable rules.
 
-    score = 0.40 * required-skill coverage
-          + 0.10 * preferred-skill coverage
-          + 0.25 * TF-IDF cosine(job, profile), rescaled
-          + 0.15 * role-family preference
+    score = 0.30 * required-skill coverage
+          + 0.08 * preferred-skill coverage
+          + 0.20 * TF-IDF cosine(job, profile), rescaled
+          + 0.12 * role-family preference
           + 0.10 * term match
+          + 0.20 * target role (preferences.target_roles named in the title: 1.0; only in
+                   the description: 0.5; none: 0; no targets set: 0.5)
     then multiplied by an eligibility factor: eligible 1.0, needs confirmation 0.85,
     not assessed 0.85, ineligible 0.0.
 
@@ -32,7 +34,30 @@ from careeros.domain.models import (
     Skill,
 )
 
-WEIGHTS = {"required": 0.40, "preferred": 0.10, "similarity": 0.25, "role": 0.15, "term": 0.10}
+WEIGHTS = {
+    "required": 0.30,
+    "preferred": 0.08,
+    "similarity": 0.20,
+    "role": 0.12,
+    "term": 0.10,
+    "target": 0.20,
+}
+
+
+def target_score(job: Job, targets: list[str]) -> float:
+    if not targets:
+        return 0.5
+
+    def hit(text: str) -> bool:
+        low = text.lower()
+        return any(re.search(r"(?<![a-z])" + re.escape(t.lower()) + r"(?![a-z])", low)
+                   for t in targets)  # fmt: skip
+
+    if hit(job.title):
+        return 1.0
+    return 0.5 if hit((job.description_raw or "")[:2000]) else 0.0
+
+
 ELIGIBILITY_FACTOR = {
     EligibilityVerdict.ELIGIBLE: 1.0,
     EligibilityVerdict.NEEDS_USER_CONFIRMATION: 0.85,
@@ -155,8 +180,16 @@ def score_job(
         role = 0.5
     else:
         role = 1.0 if job.role_family and job.role_family.value in families else 0.0
-    terms = [str(t).lower() for t in profile.preferences.get("terms") or []]
-    term = 0.5 if not job.term or not terms else (1.0 if job.term.lower() in terms else 0.0)
+    from careeros.discovery.normalize import terms_in
+
+    terms = {str(t).lower() for t in profile.preferences.get("terms") or []}
+    offered = terms_in(job.term, job.title, job.description_raw)
+    term = (
+        0.5
+        if not offered or not terms
+        else (1.0 if any(t.lower() in terms for t in offered) else 0.0)
+    )
+    target = target_score(job, [str(t) for t in profile.preferences.get("target_roles") or []])
 
     base = (
         WEIGHTS["required"] * req_cov
@@ -164,6 +197,7 @@ def score_job(
         + WEIGHTS["similarity"] * sim
         + WEIGHTS["role"] * role
         + WEIGHTS["term"] * term
+        + WEIGHTS["target"] * target
     )
     factor = ELIGIBILITY_FACTOR[verdict]
     score = round(max(0.0, min(1.0, base * factor)), 4)
@@ -183,6 +217,8 @@ def score_job(
     if pref_hit:
         parts.append("bonus " + ", ".join(pref_hit))
     parts.append(f"text similarity {raw_sim:.2f}")
+    if target == 1.0:
+        parts.insert(0, "target role")
     if role == 1.0:
         parts.append(f"preferred role family ({job.role_family.value if job.role_family else ''})")
     if verdict is not None and verdict is not EligibilityVerdict.ELIGIBLE:
@@ -196,6 +232,7 @@ def score_job(
             "similarity": round(raw_sim, 4),
             "role_family": role,
             "term": term,
+            "target_role": target,
             "eligibility_factor": factor,
             "missing_required": missing,
             "weights": WEIGHTS,

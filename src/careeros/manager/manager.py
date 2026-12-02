@@ -164,15 +164,18 @@ class CareerManager:
             for profile in ctx.config.enabled_models():
                 approval_check(profile)
             if adapter is None:
-                import os
+                from careeros.llm.real.anthropic_adapter import (
+                    API_KEY_ENV,
+                    AnthropicAdapter,
+                    load_api_key,
+                )
 
-                from careeros.llm.real.anthropic_adapter import API_KEY_ENV, AnthropicAdapter
-
-                if not os.environ.get(API_KEY_ENV):
+                if not load_api_key():
                     raise CareerOSError(
-                        f"Real mode is configured but ${API_KEY_ENV} is not set. Add it as an "
-                        "environment variable (docs/CONNECTING.md), or set execution.mode: "
-                        "mock in config/careeros.yaml to keep using simulated models."
+                        f"Real mode is configured but no Anthropic API key was found. Set "
+                        f"${API_KEY_ENV} (cloud: environment settings) or run `careeros real "
+                        "set-key` (your own computer); see docs/CONNECTING.md. Or set "
+                        "execution.mode: mock in config/careeros.yaml."
                     )
                 adapter = AnthropicAdapter()
         self.adapter: ModelAdapter = adapter or MockAdapter()

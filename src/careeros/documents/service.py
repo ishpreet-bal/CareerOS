@@ -8,11 +8,13 @@ exported to ``<data dir>/exports/job-<id>/`` and the job's application moves to
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from careeros.context import AppContext
+from careeros.core.clock import utc_now_iso
 from careeros.core.db import from_json
 from careeros.core.errors import CareerOSError
 from careeros.discovery.service import analyze_job
@@ -143,7 +145,12 @@ def _store(
     rewrites: dict[int, str] | None = None,
 ) -> Package:
     job = c["job"]
-    out = ctx.data_dir / "exports" / f"job-{job.id}"
+    # One folder per prepared version, so an application always points at the exact
+    # resume and cover letter it was prepared with: exports/job-<id>/v<n>/.
+    version = 1 + len(
+        [d for d in ctx.personal.list_documents(DocumentKind.RESUME_TAILORED) if d.job_id == job.id]
+    )
+    out = ctx.data_dir / "exports" / f"job-{job.id}" / f"v{version}"
     out.mkdir(parents=True, exist_ok=True)
     # Jake's Resume (LaTeX -> one-page PDF), keyword coverage and the writing check.
     terms = posting_terms(c["analysis"], job.title)
@@ -167,6 +174,25 @@ def _store(
     (out / "report.md").write_text(
         _report(c, kw, letter_style, answer_styles, fit, method), encoding="utf-8"
     )
+    (out / "meta.json").write_text(
+        json.dumps(
+            {
+                "version": version,
+                "method": method,
+                "prepared_at": utc_now_iso(),
+                "letter_score": letter_style.score,
+                "letter_passed": letter_style.passed,
+                "keyword_coverage": round(kw.ratio, 3),
+                "keywords_matched": kw.matched,
+                "keyword_gaps": kw.gaps,
+                "resume_pages": fit["pages"],
+                "objective_id": objective_id,
+            },
+            indent=1,
+        ),
+        encoding="utf-8",
+    )
+    (out / "apply.md").write_text(_apply_kit(c, out), encoding="utf-8")
     assert job.id is not None
     title = f"{job.title} - {c['company'].name}"
     store = ctx.personal
@@ -231,6 +257,37 @@ def _store(
         resume_pdf=fit["pdf"],
         resume_pages=fit["pages"],
     )
+
+
+def _apply_kit(c: dict[str, Any], out: Path) -> str:
+    """Everything needed to fill the employer's form by hand, in one place."""
+    p, job = c["profile"], c["job"]
+    edu = next((f for f in c["facts"] if f.category.value == "education"), None)
+    terms = ", ".join(map(str, p.preferences.get("terms") or [])) or "(set preferences.terms)"
+    lines = [
+        f"# Apply: {job.title} - {c['company'].name}",
+        "",
+        f"1. Open the posting: {job.url or '(no URL stored)'}",
+        f"2. Upload `{out / 'resume.pdf'}` (one page, Jake's template).",
+        f"3. Cover letter: `{out / 'cover_letter.md'}` (paste, or save as PDF).",
+        "4. Answer the form with the values below; check every attestation yourself.",
+        "5. After you submit: `careeros app update <application id> submitted`.",
+        "",
+        "| Field | Value |",
+        "|---|---|",
+        f"| Name | {p.full_name or ''} |",
+        f"| Email | {p.email or ''} |",
+        f"| Location | {p.location or ''} |",
+        *[f"| Link | {link} |" for link in p.links],
+        f"| School | {edu.organization if edu else ''} |",
+        f"| Degree | {edu.title if edu else ''} |",
+        f"| Expected graduation | {p.graduation_date or 'NOT SET - add graduation_date'} |",
+        f"| Available terms | {terms} |",
+        "| Work authorization / sponsorship | answer yourself - CareerOS never assumes it |",
+        "",
+        "Application answers: see answers.md in this folder.",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def _report(

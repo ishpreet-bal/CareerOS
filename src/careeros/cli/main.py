@@ -126,6 +126,77 @@ def shortlist(
         typer.echo(format_shortlist(build(ctx, top=top, include_ineligible=include_ineligible)))
 
 
+@app.command("run")
+def run_pipeline(
+    top: Annotated[int, typer.Option(help="New packages to prepare this run.")] = 5,
+    deterministic: Annotated[
+        bool, typer.Option("--deterministic", help="No AI model ($0), even in real mode.")
+    ] = False,
+    skip_discovery: Annotated[
+        bool, typer.Option("--skip-discovery", help="Use the jobs already stored.")
+    ] = False,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """The whole pipeline: discover -> eligibility -> match -> tailor packages for the top
+    matches -> dashboard. Never submits: each package has an apply kit for you."""
+    from careeros.discovery.service import assess_all, discover
+    from careeros.discovery.sources import make_fetcher
+    from careeros.documents.service import prepare_deterministic, prepare_with_models
+    from careeros.llm.real.anthropic_adapter import load_api_key
+    from careeros.matching.scorer import match_all
+    from careeros.matching.shortlist import shortlist as build_shortlist
+    from careeros.tracking.dashboard import write_dashboard
+
+    cfg = _load(config_dir)
+    use_model = not deterministic and (cfg.execution.mode != "real" or bool(load_api_key()))
+    if not deterministic and not use_model:
+        typer.echo("No Anthropic key yet: preparing template packages ($0) instead.")
+    with open_context(cfg) as ctx:
+        if not skip_discovery and cfg.discovery.boards:
+            typer.echo("1/5 Discovering jobs ...")
+            summary = discover(ctx, make_fetcher(cfg.discovery))
+            typer.echo(f"    {len(summary.new_job_ids)} new job(s)")
+        else:
+            typer.echo("1/5 Discovery skipped")
+        typer.echo("2/5 Eligibility ...")
+        results = assess_all(ctx)
+        typer.echo(f"    {len(results)} open job(s) assessed")
+        typer.echo("3/5 Matching ...")
+        match_all(ctx)
+        how = (
+            "template"
+            if not use_model
+            else ("Claude" if cfg.execution.mode == "real" else "simulated model")
+        )
+        typer.echo(f"4/5 Tailoring up to {top} new package(s) ({how}) ...")
+        made = 0
+        for row in build_shortlist(ctx, top=10_000):
+            if made >= top:
+                break
+            if row.application_status is not None:
+                continue
+            try:
+                pkg = (prepare_with_models if use_model else prepare_deterministic)(ctx, row.job_id)
+            except CareerOSError as exc:
+                typer.echo(f"    skipped #{row.job_id} {row.title}: {exc}")
+                if "budget" in str(exc).lower() or "approval" in str(exc).lower():
+                    break
+                continue
+            made += 1
+            s = pkg.letter_style
+            typer.echo(
+                f"    #{row.job_id} {row.title} - {row.company}: letter "
+                f"{s.score if s else '-'}/100, keywords "
+                f"{pkg.keywords.ratio if pkg.keywords else 0:.0%}, {pkg.resume_pages} page"
+            )
+        path = write_dashboard(ctx)
+        typer.echo(f"5/5 Dashboard: {path}")
+    typer.echo(
+        "Review each package (apply kit + report), submit it yourself, then record it "
+        "with `careeros app update <id> submitted`."
+    )
+
+
 @app.command("eval")
 def eval_cmd(
     objectives: Annotated[int, typer.Option(help="How many simulated objectives.")] = 100,

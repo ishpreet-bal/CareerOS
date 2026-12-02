@@ -73,6 +73,25 @@ reported as *in the document*, *you have it but the document does not show it* (
 by tailoring) or *not backed by your profile* (never claimed - a gap to know about, or a
 reason to add a real fact to your profile if it is true).
 
+## 6. Detector test (2026-12-02)
+
+Three open-source detectors from Hugging Face, run locally (`careeros apply detect`),
+scoring P(AI) for: the candidate's own portfolio writing (human baseline), CareerOS
+template letters for four real postings, a typical AI-generated cover letter, and the same
+letter rewritten to the rules above (same true facts).
+
+| Text | chatgpt-detector-roberta (2023) | fakespot roberta | desklib v1.01 |
+|---|---|---|---|
+| Typical AI-generated letter | 0.01 | **1.00** | **1.00** |
+| CareerOS template letters (4) | 0.00 | 0.00-0.05 | 0.02-0.22 |
+| AI letter rewritten to the rules | 0.00 | 0.00 | 0.01 |
+| Candidate's own writing (2 texts) | 0.00 | 0.00-0.03 | 0.00-**0.30** |
+
+Takeaways: the rules in section 2 remove what current detectors key on (both modern
+detectors went from 1.00 to about 0.01 on the rewrite); the 2023 detector misses modern
+AI text entirely; and a human text scored 0.30 on one detector - detector output is a
+noisy signal, not a verdict. Small sample: treat as a sanity check.
+
 ## Sources
 
 * Kobak et al., *Delving into LLM-assisted writing in biomedical publications through

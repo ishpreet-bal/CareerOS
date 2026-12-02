@@ -115,13 +115,21 @@ unexpired approval record naming the model; no `KILL` file in the data directory
 output is never silently fake. The committed config stays `mock`; only your local,
 gitignored `config/careeros.yaml` switches to real.
 
+**What to load:** a Claude-written package (resume rewrite + cover letter on Sonnet 5.5,
+each independently reviewed) measured about **$0.08**, roughly $0.10-0.15 when a draft is
+sent back for a rewrite. The $5/month cap is therefore about 35-60 packages a month.
+Loading **$10** of credit covers two months at the cap; set a $5 monthly spend limit on
+the key's workspace in the Anthropic Console as a second safety net. Template packages
+(`--deterministic`) cost $0 and are always available.
+
 **Your one remaining step — the API key.** Anthropic keys cannot be stored as network
 secrets, so it goes in an environment variable:
 1. Create a key in the Anthropic Console (consider a workspace spend limit of $5 too).
 2. Cloud: open the environment menu in the session title bar → the **CareerOS**
    environment → Edit → environment variables → add `ANTHROPIC_API_KEY`. Note that anyone
    and any command using that environment can read environment variables. Start a new
-   session to pick it up. On your own computer: `export ANTHROPIC_API_KEY=...`.
+   session to pick it up. On your own computer: run `careeros real set-key` (hidden
+   prompt; stored at `~/.config/careeros/anthropic_api_key`, readable only by you).
 3. `careeros real check` → every box ticked. Then e.g. `careeros apply prepare <job>`.
 
 Emergency stop: `touch <data dir>/KILL` (blocks the next call). Back to simulated: set
