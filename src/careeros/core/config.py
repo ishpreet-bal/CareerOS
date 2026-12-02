@@ -95,6 +95,8 @@ class ResearchLimits(_Strict):
     max_depth: int = Field(default=2, ge=1)
     max_queries: int = Field(default=8, ge=1)
     max_tokens_per_company: int = Field(default=20_000, ge=1)
+    #: Accepted research is reused for this many days, then refreshed on demand (M7).
+    freshness_days: int = Field(default=30, ge=1, le=365)
 
 
 class LimitsConfig(_Strict):

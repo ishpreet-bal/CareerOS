@@ -160,3 +160,49 @@ def assess_cmd(
                 typer.echo(f"  - {r}")
     if not job_id:
         typer.echo(", ".join(f"{k}: {v}" for k, v in sorted(counts.items())) or "No open jobs.")
+
+
+@jobs_app.command("match")
+def match_cmd(config_dir: ConfigDirOpt = None) -> None:
+    """Score every open job against your profile (deterministic, $0)."""
+    from careeros.matching.scorer import match_all
+
+    cfg = load(config_dir)
+    try:
+        with open_context(cfg) as ctx:
+            matches = match_all(ctx)
+    except CareerOSError as exc:
+        fail(exc)
+    typer.echo(f"Scored {len(matches)} open job(s). See `careeros shortlist`.")
+
+
+@jobs_app.command("research")
+def research_cmd(
+    job_id: int,
+    notes: Annotated[
+        str | None, typer.Option(help="Your own notes about the employer (a held source).")
+    ] = None,
+    force: Annotated[bool, typer.Option("--force", help="Ignore cached research.")] = False,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """Research a job's employer from the posting (cached; mock models unless approved)."""
+    from careeros.research.service import research_company
+
+    cfg = load(config_dir)
+    try:
+        with open_context(cfg) as ctx:
+            job = ctx.jobs.get(job_id)
+            r = research_company(ctx, job.company_id, job_id=job_id, notes=notes, force=force)
+    except CareerOSError as exc:
+        fail(exc)
+    if r.status != "done":
+        typer.echo(f"Research not finished: {r.status} (objective {r.objective_id}).")
+        raise typer.Exit(1)
+    typer.echo(("CACHED " if r.cached else "") + f"research (expires {r.expires_at}):")
+    typer.echo(f"  {r.summary}")
+    for t in r.talking_points:
+        typer.echo(f"  - {t}")
+    for f in r.verified_facts:
+        typer.echo(f"  verified: {f['text']}")
+    for u in r.unverified:
+        typer.echo(f"  unverified: {u}")

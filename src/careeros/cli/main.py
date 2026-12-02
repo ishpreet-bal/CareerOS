@@ -103,6 +103,23 @@ def status(config_dir: ConfigDirOpt = None) -> None:
 
 
 @app.command()
+def shortlist(
+    top: Annotated[int, typer.Option(help="How many jobs.")] = 20,
+    include_ineligible: Annotated[
+        bool, typer.Option("--include-ineligible", help="Also list ineligible jobs.")
+    ] = False,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """Ranked shortlist of open jobs (run `careeros jobs match` first)."""
+    from careeros.matching.shortlist import format_shortlist
+    from careeros.matching.shortlist import shortlist as build
+
+    cfg = _load(config_dir)
+    with open_context(cfg) as ctx:
+        typer.echo(format_shortlist(build(ctx, top=top, include_ineligible=include_ineligible)))
+
+
+@app.command()
 def demo(
     scenario: Annotated[str, typer.Option(help=f"One of: {', '.join(SCENARIOS)}")] = "standard",
     config_dir: ConfigDirOpt = None,

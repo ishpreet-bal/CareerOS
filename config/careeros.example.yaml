@@ -48,6 +48,7 @@ limits:
     max_depth: 2
     max_queries: 8
     max_tokens_per_company: 20000
+    freshness_days: 30         # research cache lifetime (M7)
 
 discovery:
   # Live job-board fetching is OFF. To turn it on (ADR 0009): set allow_network: true AND

@@ -1,0 +1,21 @@
+# M7: bounded employer research from sources CareerOS holds (the posting text and any
+# notes you add). The factual-evidence policy (ADR 0008) applies: only claims quoted from
+# a held source count as verified. Results are cached per company for
+# limits.research.freshness_days; repeated research within that window costs $0.
+name: company_research
+description: Research one employer from the posting and your notes.
+keywords: [research, employer, company]
+priority: normal
+budget_usd: 0.25
+definition_of_done: ["accepted:research_company"]
+plan:
+  steps:
+    - id: research_company
+      worker: model_step
+      task_type: research.company
+      title: Summarize the employer
+      instructions: >-
+        Using only the provided sources, summarize what the employer builds and give up to
+        three talking points a candidate could use. Label anything not in the sources as
+        unverified.
+      output: {required: [summary, talking_points], types: {summary: string, talking_points: list}}
