@@ -123,10 +123,18 @@ class ExtractKeywordsWorker:
 
     name = "extract_keywords"
 
+    @staticmethod
+    def tokens(text: str) -> list[str]:
+        return [w for w in re.findall(r"[a-z][a-z+#.\-]{1,}", text.lower()) if w not in _STOPWORDS]
+
+    @classmethod
+    def keywords(cls, text: str, limit: int = 8) -> list[str]:
+        return [w for w, _ in Counter(cls.tokens(text)).most_common(limit)]
+
     def run(self, step: StepContext) -> WorkerResult:
         text = str(step.params.get("text", ""))
-        words = [w for w in re.findall(r"[a-z][a-z+#.\-]{1,}", text.lower()) if w not in _STOPWORDS]
-        top = [w for w, _ in Counter(words).most_common(int(step.params.get("limit", 8)))]
+        words = self.tokens(text)
+        top = self.keywords(text, int(step.params.get("limit", 8)))
         return WorkerResult(
             status=ResultStatus.SUCCEEDED if top else ResultStatus.FAILED,
             output={"keywords": top, "word_count": len(words)},

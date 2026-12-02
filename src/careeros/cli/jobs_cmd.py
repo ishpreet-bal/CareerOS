@@ -1,0 +1,162 @@
+"""`careeros jobs ...` (M6/M7): discovery, manual import, analysis, eligibility, matching."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from careeros.cli.common import ConfigDirOpt, fail, load
+from careeros.context import open_context
+from careeros.core.config import BoardConfig
+from careeros.core.errors import CareerOSError
+from careeros.discovery.service import add_manual, analyze_job, assess_all, assess_job, discover
+from careeros.discovery.sources import make_fetcher
+from careeros.domain.models import JobStatus
+
+jobs_app = typer.Typer(no_args_is_help=True, help="Job postings: discover, add, analyze, assess.")
+
+
+def _parse_board(spec: str) -> BoardConfig:
+    try:
+        kind, slug, company = spec.split(":", 2)
+        return BoardConfig.model_validate({"kind": kind, "slug": slug, "company": company})
+    except ValueError as exc:
+        raise typer.BadParameter(f"expected kind:slug:Company Name, got {spec!r}") from exc
+
+
+@jobs_app.command("discover")
+def discover_cmd(
+    from_dir: Annotated[
+        Path | None,
+        typer.Option("--from-dir", help="Read saved <kind>-<slug>.json responses (no network)."),
+    ] = None,
+    board: Annotated[
+        list[str] | None,
+        typer.Option("--board", help="kind:slug:Company (repeatable); default: config boards."),
+    ] = None,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """Poll the configured public job boards (network only if discovery.allow_network)."""
+    cfg = load(config_dir)
+    boards = tuple(_parse_board(b) for b in board) if board else None
+    if not boards and not cfg.discovery.boards:
+        typer.echo("No boards configured (discovery.boards) and none given with --board.")
+        raise typer.Exit(1)
+    try:
+        with open_context(cfg) as ctx:
+            summary = discover(ctx, make_fetcher(cfg.discovery, from_dir), boards)
+    except CareerOSError as exc:
+        fail(exc)
+    typer.echo("\n".join(summary.lines()))
+
+
+@jobs_app.command("add")
+def add_cmd(
+    company: Annotated[str, typer.Option(help="Employer name.")],
+    title: Annotated[str, typer.Option(help="Job title.")],
+    file: Annotated[Path | None, typer.Option("--file", help="Text file with the posting.")] = None,
+    text: Annotated[str | None, typer.Option("--text", help="Posting text.")] = None,
+    url: Annotated[str | None, typer.Option(help="Posting URL (stored only).")] = None,
+    location: Annotated[str | None, typer.Option(help="Location as written.")] = None,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """Add one posting you copied from anywhere (no network, nothing scraped)."""
+    body = file.read_text(encoding="utf-8") if file else (text or "")
+    cfg = load(config_dir)
+    try:
+        with open_context(cfg) as ctx:
+            job, created = add_manual(
+                ctx, company=company, title=title, text=body, url=url, location=location
+            )
+    except CareerOSError as exc:
+        fail(exc)
+    typer.echo(f"Job {job.id} {'added' if created else 'already known'}: {job.title}")
+
+
+@jobs_app.command("list")
+def list_cmd(
+    all_: Annotated[bool, typer.Option("--all", help="Include closed postings.")] = False,
+    limit: Annotated[int, typer.Option(help="Maximum rows.")] = 50,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """List stored jobs with their latest eligibility verdict and match score."""
+    cfg = load(config_dir)
+    with open_context(cfg) as ctx:
+        profile = ctx.personal.get_profile()
+        version = profile.version if profile else None
+        jobs = ctx.jobs.list_jobs(status=None if all_ else JobStatus.OPEN, limit=limit)
+        if not jobs:
+            typer.echo("No jobs. Try `careeros jobs add` or `careeros jobs discover`.")
+        for j in jobs:
+            assert j.id is not None
+            company = ctx.companies.get(j.company_id).name
+            elig = ctx.jobs.get_eligibility(j.id, version) if version else None
+            score = ctx.db.query_one(
+                "SELECT score FROM match_scores WHERE job_id=? AND profile_version=?",
+                (j.id, version),
+            )
+            typer.echo(
+                f"[{j.id}] {j.title} - {company} | {j.location_raw or '?'} | "
+                f"{j.role_family.value if j.role_family else '?'} | "
+                f"{elig.verdict.value if elig else 'not assessed'}"
+                + (f" | match {score['score']:.2f}" if score else "")
+                + ("" if j.status is JobStatus.OPEN else f" | {j.status.value}")
+            )
+
+
+@jobs_app.command("show")
+def show_cmd(job_id: int, config_dir: ConfigDirOpt = None) -> None:
+    """Show one job, its analysis and eligibility reasons."""
+    cfg = load(config_dir)
+    try:
+        with open_context(cfg) as ctx:
+            j = ctx.jobs.get(job_id)
+            typer.echo(f"{j.title} - {ctx.companies.get(j.company_id).name}")
+            typer.echo(f"  url: {j.url or '-'}")
+            typer.echo(
+                f"  location: {j.location_raw or '?'} countries={j.countries} "
+                f"remote={j.remote_type.value} term={j.term or '?'}"
+            )
+            a = ctx.jobs.get_analysis(job_id) or analyze_job(ctx, job_id)
+            for k in (
+                "required_skills",
+                "preferred_skills",
+                "degree_requirements",
+                "graduation_window",
+                "work_auth_requirements",
+            ):
+                typer.echo(f"  {k}: {a.get(k)}")
+            profile = ctx.personal.get_profile()
+            if profile:
+                e = ctx.jobs.get_eligibility(job_id, profile.version)
+                if e:
+                    typer.echo(f"  eligibility: {e.verdict.value}")
+                    for r in e.reasons:
+                        typer.echo(f"    - {r}")
+    except CareerOSError as exc:
+        fail(exc)
+
+
+@jobs_app.command("assess")
+def assess_cmd(
+    job_id: Annotated[int | None, typer.Argument(help="One job; omit for all open jobs.")] = None,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """Run the eligibility rules (unknown inputs -> needs_user_confirmation, never a guess)."""
+    cfg = load(config_dir)
+    try:
+        with open_context(cfg) as ctx:
+            results = [assess_job(ctx, job_id)[0]] if job_id else assess_all(ctx)
+    except CareerOSError as exc:
+        fail(exc)
+    counts: dict[str, int] = {}
+    for a in results:
+        counts[a.verdict.value] = counts.get(a.verdict.value, 0) + 1
+        if job_id:
+            typer.echo(f"Job {a.job_id}: {a.verdict.value}")
+            for r in a.reasons:
+                typer.echo(f"  - {r}")
+    if not job_id:
+        typer.echo(", ".join(f"{k}: {v}" for k, v in sorted(counts.items())) or "No open jobs.")

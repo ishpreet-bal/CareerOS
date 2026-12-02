@@ -377,6 +377,38 @@ class RoutingConfig(_Strict):
         return v
 
 
+#: Hosts the job-board clients may contact (ADR 0009). Nothing else is ever fetched.
+JOB_BOARD_HOSTS: dict[str, str] = {
+    "greenhouse": "boards-api.greenhouse.io",
+    "lever": "api.lever.co",
+    "ashby": "api.ashbyhq.com",
+}
+
+
+class BoardConfig(_Strict):
+    """One public job board to poll (an employer's own ATS board)."""
+
+    kind: Literal["greenhouse", "lever", "ashby"]
+    #: Board token / site name / job-board name as it appears in the board's public URL.
+    slug: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,79}$")
+    company: str = Field(min_length=1)
+    enabled: bool = True
+
+
+class DiscoveryConfig(_Strict):
+    """Job discovery (M6). Live fetching is OFF until you enable it (ADR 0009):
+    set ``allow_network: true`` AND allow the board hosts in the environment's network
+    policy. With it off, only manual imports and saved fixture files are used."""
+
+    allow_network: bool = False
+    #: Polite client-side limit per host, below any limit the providers document.
+    requests_per_minute: int = Field(default=10, ge=1, le=60)
+    timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+    #: Only postings whose title or employment type looks like an internship / co-op.
+    internships_only: bool = True
+    boards: tuple[BoardConfig, ...] = ()
+
+
 class AppConfig(_Strict):
     execution: ExecutionConfig = ExecutionConfig()
     storage: StorageConfig = StorageConfig()
@@ -386,6 +418,7 @@ class AppConfig(_Strict):
     models: tuple[ModelProfile, ...] = ()
     routing: RoutingConfig = RoutingConfig()
     approvals: ApprovalsConfig = ApprovalsConfig()
+    discovery: DiscoveryConfig = DiscoveryConfig()
     config_dir: Path | None = None
 
     def approval_limits(self) -> ApprovalLimits:

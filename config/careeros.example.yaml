@@ -49,6 +49,20 @@ limits:
     max_queries: 8
     max_tokens_per_company: 20000
 
+discovery:
+  # Live job-board fetching is OFF. To turn it on (ADR 0009): set allow_network: true AND
+  # allow boards-api.greenhouse.io, api.lever.co, api.ashbyhq.com in the environment's
+  # network policy. Until then use `careeros jobs add` or `careeros jobs discover --from-dir`.
+  allow_network: false
+  requests_per_minute: 10
+  timeout_seconds: 20
+  internships_only: true
+  boards: []
+    # Add employers that post on a public ATS board, for example:
+    # - {kind: greenhouse, slug: <board token from boards.greenhouse.io/<token>>, company: <Name>}
+    # - {kind: lever,      slug: <site from jobs.lever.co/<site>>,               company: <Name>}
+    # - {kind: ashby,      slug: <name from jobs.ashbyhq.com/<name>>,            company: <Name>}
+
 eligibility:
   # Where to SEARCH. These are not statements about the candidate's status.
   target_countries: [CA, US]

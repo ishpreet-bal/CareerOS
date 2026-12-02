@@ -1,0 +1,42 @@
+[
+ {
+  "id": "a1b2c3d4-0000-4000-8000-000000000001",
+  "text": "Embedded Firmware Co-op (Winter 2027)",
+  "hostedUrl": "https://jobs.lever.co/widgetdevices/a1b2c3d4-0000-4000-8000-000000000001",
+  "createdAt": 1763000000000,
+  "categories": {
+   "location": "Waterloo, Ontario",
+   "team": "Hardware",
+   "commitment": "Internship",
+   "allLocations": [
+    "Waterloo, Ontario"
+   ]
+  },
+  "workplaceType": "onsite",
+  "country": "CA",
+  "descriptionPlain": "Write C firmware for our motor controllers.",
+  "lists": [
+   {
+    "text": "Requirements",
+    "content": "<li>Embedded C and FreeRTOS</li><li>Comfortable with I2C, SPI and UART</li>"
+   },
+   {
+    "text": "Nice to have",
+    "content": "<li>Rust</li>"
+   }
+  ],
+  "additionalPlain": "Class of 2028 preferred."
+ },
+ {
+  "id": "a1b2c3d4-0000-4000-8000-000000000002",
+  "text": "Account Executive",
+  "hostedUrl": "https://jobs.lever.co/widgetdevices/x",
+  "createdAt": 1763000000000,
+  "categories": {
+   "location": "Austin, TX",
+   "commitment": "Full-time"
+  },
+  "workplaceType": "onsite",
+  "descriptionPlain": "Sales."
+ }
+]

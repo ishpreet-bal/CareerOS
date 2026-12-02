@@ -31,6 +31,7 @@ from careeros.domain.models import (
     Plan,
     Priority,
     RemoteType,
+    RoleFamily,
     StoredResult,
     Task,
     TaskStatus,
@@ -59,6 +60,9 @@ def _hash_text(text: str | None) -> str | None:
 
 # =============================================================================== companies
 class CompanyRepository:
+    def list_all(self) -> list[Company]:
+        return [self._row(r) for r in self.db.query("SELECT * FROM companies ORDER BY name")]
+
     def __init__(self, db: Database) -> None:
         self.db = db
 
@@ -206,6 +210,108 @@ class JobRepository:
     def count(self) -> int:
         row = self.db.query_one("SELECT COUNT(*) AS n FROM jobs")
         return int(row["n"]) if row else 0
+
+    def list_jobs(
+        self,
+        *,
+        status: JobStatus | None = JobStatus.OPEN,
+        role_family: RoleFamily | None = None,
+        limit: int | None = None,
+    ) -> list[Job]:
+        sql, params = "SELECT * FROM jobs WHERE 1=1", []
+        if status is not None:
+            sql += " AND status=?"
+            params.append(status.value)
+        if role_family is not None:
+            sql += " AND role_family=?"
+            params.append(role_family.value)
+        sql += " ORDER BY id DESC"
+        if limit:
+            sql += f" LIMIT {int(limit)}"
+        return [self._row(r) for r in self.db.query(sql, tuple(params))]
+
+    def set_status(self, job_id: int, status: JobStatus) -> None:
+        with self.db.transaction() as c:
+            c.execute("UPDATE jobs SET status=? WHERE id=?", (status.value, job_id))
+
+    # ---------------------------------------------------------------- sources (M6)
+    def source_id(self, kind: str, config: dict[str, object]) -> int:
+        """The ``job_sources`` row for a board (created on first use)."""
+        key = to_json(config)
+        row = self.db.query_one("SELECT id FROM job_sources WHERE kind=? AND config=?", (kind, key))
+        if row is not None:
+            return int(row["id"])
+        with self.db.transaction() as c:
+            cur = c.execute("INSERT INTO job_sources (kind, config) VALUES (?,?)", (kind, key))
+        assert cur.lastrowid is not None
+        return cur.lastrowid
+
+    def mark_polled(self, source_id: int, status: str) -> None:
+        with self.db.transaction() as c:
+            c.execute(
+                "UPDATE job_sources SET last_polled_at=?, last_status=? WHERE id=?",
+                (utc_now_iso(), status[:300], source_id),
+            )
+
+    def close_missing(self, source_id: int, seen_external_ids: set[str]) -> int:
+        """Postings a board no longer lists are closed (kept, never deleted)."""
+        rows = self.db.query(
+            "SELECT id, external_id FROM jobs WHERE source_id=? AND status='open'", (source_id,)
+        )
+        gone = [r["id"] for r in rows if r["external_id"] not in seen_external_ids]
+        with self.db.transaction() as c:
+            for jid in gone:
+                c.execute("UPDATE jobs SET status='closed' WHERE id=?", (jid,))
+        return len(gone)
+
+    # ---------------------------------------------------------------- analysis (M6)
+    def save_analysis(self, job_id: int, a: dict[str, Any], task_id: int | None = None) -> None:
+        with self.db.transaction() as c:
+            c.execute(
+                "INSERT INTO job_analysis (job_id, required_skills, preferred_skills, keywords,"
+                " degree_requirements, graduation_window, work_auth_requirements,"
+                " responsibilities, seniority, method, task_id, analyzed_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(job_id) DO UPDATE SET"
+                " required_skills=excluded.required_skills,"
+                " preferred_skills=excluded.preferred_skills, keywords=excluded.keywords,"
+                " degree_requirements=excluded.degree_requirements,"
+                " graduation_window=excluded.graduation_window,"
+                " work_auth_requirements=excluded.work_auth_requirements,"
+                " responsibilities=excluded.responsibilities, seniority=excluded.seniority,"
+                " method=excluded.method, task_id=excluded.task_id,"
+                " analysis_version=analysis_version+1, analyzed_at=excluded.analyzed_at",
+                (
+                    job_id,
+                    to_json(a.get("required_skills", [])),
+                    to_json(a.get("preferred_skills", [])),
+                    to_json(a.get("keywords", [])),
+                    a.get("degree_requirements"),
+                    a.get("graduation_window"),
+                    to_json(a.get("work_auth_requirements", {})),
+                    to_json(a.get("responsibilities", [])),
+                    a.get("seniority"),
+                    a.get("method", "deterministic"),
+                    task_id,
+                    utc_now_iso(),
+                ),
+            )
+
+    def get_analysis(self, job_id: int) -> dict[str, Any] | None:
+        r = self.db.query_one("SELECT * FROM job_analysis WHERE job_id=?", (job_id,))
+        if r is None:
+            return None
+        return {
+            "required_skills": from_json(r["required_skills"], []),
+            "preferred_skills": from_json(r["preferred_skills"], []),
+            "keywords": from_json(r["keywords"], []),
+            "degree_requirements": r["degree_requirements"],
+            "graduation_window": r["graduation_window"],
+            "work_auth_requirements": from_json(r["work_auth_requirements"], {}),
+            "responsibilities": from_json(r["responsibilities"], []),
+            "seniority": r["seniority"],
+            "method": r["method"],
+            "analysis_version": r["analysis_version"],
+        }
 
     # ---------------------------------------------------------------- eligibility
     def save_eligibility(self, a: EligibilityAssessment) -> EligibilityAssessment:

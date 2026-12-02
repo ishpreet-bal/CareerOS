@@ -1,0 +1,48 @@
+{
+ "jobs": [
+  {
+   "id": 4001,
+   "internal_job_id": 9001,
+   "title": "Machine Learning Intern (Summer 2027)",
+   "updated_at": "2026-11-20T10:00:00-05:00",
+   "absolute_url": "https://boards.greenhouse.io/examplarai/jobs/4001",
+   "location": {
+    "name": "Toronto, ON, Canada"
+   },
+   "offices": [
+    {
+     "name": "Toronto"
+    }
+   ],
+   "departments": [
+    {
+     "name": "Research"
+    }
+   ],
+   "metadata": [],
+   "content": "&lt;p&gt;Join our applied ML team for a 16-week internship.&lt;/p&gt;&lt;h3&gt;What you'll do:&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Train and evaluate PyTorch models on sensor data&lt;/li&gt;&lt;li&gt;Build Python data pipelines&lt;/li&gt;&lt;/ul&gt;&lt;h3&gt;Requirements:&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Currently pursuing a Bachelor's degree in Computer Engineering or related field&lt;/li&gt;&lt;li&gt;Experience with Python and PyTorch&lt;/li&gt;&lt;li&gt;Expected graduation between May 2027 and June 2028&lt;/li&gt;&lt;li&gt;Must be legally authorized to work in Canada&lt;/li&gt;&lt;/ul&gt;&lt;h3&gt;Nice to have:&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;CUDA or ONNX experience&lt;/li&gt;&lt;/ul&gt;"
+  },
+  {
+   "id": 4002,
+   "internal_job_id": 9002,
+   "title": "Senior Backend Engineer",
+   "updated_at": "2026-11-18T10:00:00-05:00",
+   "absolute_url": "https://boards.greenhouse.io/examplarai/jobs/4002",
+   "location": {
+    "name": "Remote"
+   },
+   "content": "&lt;p&gt;Senior role.&lt;/p&gt;"
+  },
+  {
+   "id": 4003,
+   "internal_job_id": 9003,
+   "title": "Software Engineering Intern - Fall 2027",
+   "updated_at": "2026-11-19T10:00:00-05:00",
+   "absolute_url": "https://boards.greenhouse.io/examplarai/jobs/4003",
+   "location": {
+    "name": "New York, NY"
+   },
+   "content": "&lt;h3&gt;Qualifications:&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Java or Go, SQL, Docker&lt;/li&gt;&lt;li&gt;We are unable to provide visa sponsorship for this role&lt;/li&gt;&lt;/ul&gt;"
+  }
+ ]
+}
