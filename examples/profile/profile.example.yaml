@@ -1,0 +1,63 @@
+# SYNTHETIC example profile (amendment A2: never commit your real one).
+# Copy this file OUTSIDE the repository, e.g. ~/careeros-private/profile.yaml, fill it in,
+# then run:  careeros profile import ~/careeros-private/profile.yaml
+# Re-import after every edit; facts keep their ids (and citations) via their `key`.
+
+profile:
+  full_name: Alex Example
+  email: alex.example@example.com
+  location: Exampleville
+  links: [https://example.org/alex-portfolio]
+  education_level: bachelor_in_progress     # leave null if you prefer it to stay unknown
+  graduation_date: 2028-04
+  preferences:
+    role_families: [ai_ml, swe, embedded]   # ai_ml | swe | embedded | data | other
+    terms: [Summer 2027, Fall 2027]
+    countries: [CA, US]
+    remote_ok: true
+    exclude_companies: []
+
+# Work authorization is NEVER assumed (amendment A3). An entry other than `unknown` is
+# only used when you set confirmed_by_user: true. Delete this section to leave all unknown.
+work_authorization:
+  - country: CA
+    status: unknown            # unknown | citizen | permanent_resident | authorized |
+    confirmed_by_user: false   #   requires_sponsorship | not_authorized
+
+# Every fact is one atomic, citable statement. Documents may only claim what facts say.
+facts:
+  - key: edu-beng
+    category: education
+    title: B.Eng. Computer Engineering (in progress)
+    organization: Example Institute of Technology
+    start_date: 2024-09
+    description: Coursework in machine learning, operating systems and embedded systems.
+  - key: proj-anomaly
+    category: project
+    title: Sensor anomaly detector
+    organization: Personal project
+    start_date: 2025-05
+    end_date: 2025-08
+    description: Built an anomaly-detection model for simulated sensor data that reached an F1 score of 0.87.
+    metrics: {f1: 0.87}
+    technologies: [Python, PyTorch]
+    tags: [ai_ml]
+  - key: proj-motor
+    category: project
+    title: Microcontroller motor driver
+    organization: Example Robotics Club
+    start_date: 2025-01
+    end_date: 2025-04
+    description: Wrote C firmware for a PWM motor controller on a hobby microcontroller using FreeRTOS.
+    technologies: [C, FreeRTOS]
+    tags: [embedded]
+
+skills:
+  - {name: Python, category: language, proficiency: intermediate, evidence: [proj-anomaly]}
+  - {name: C, category: language, proficiency: intermediate, evidence: [proj-motor]}
+  - {name: PyTorch, category: framework, proficiency: beginner, evidence: [proj-anomaly]}
+
+# Paths are relative to this file. Your own writing (essays, posts) - used only to measure
+# style; never sent anywhere.
+writing_samples:
+  - {path: sample-essay.md, title: Why I like embedded ML}

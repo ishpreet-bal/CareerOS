@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from typing import Any
+from typing import Any, cast
 
 from careeros.core.clock import utc_now_iso
 from careeros.core.db import Database, from_json, to_json
@@ -14,9 +14,11 @@ from careeros.domain.models import (
     ApplicationStatus,
     CandidateProfile,
     Document,
+    DocumentKind,
     FactCategory,
     ProfileFact,
     Skill,
+    StyleProfile,
     WorkAuthorization,
     WorkAuthStatus,
 )
@@ -154,6 +156,7 @@ class SQLitePersonalStore:
             source_document_id=r["source_document_id"],
             verified=bool(r["verified"]),
             active=bool(r["active"]),
+            fact_key=r["fact_key"],
         )
 
     def add_fact(self, fact: ProfileFact) -> ProfileFact:
@@ -162,7 +165,7 @@ class SQLitePersonalStore:
             cur = c.execute(
                 "INSERT INTO profile_facts (category, title, organization, start_date, end_date,"
                 " description, metrics, tags, technologies, source_document_id, verified, active,"
-                " created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " fact_key, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     fact.category.value,
                     fact.title,
@@ -176,12 +179,49 @@ class SQLitePersonalStore:
                     fact.source_document_id,
                     int(fact.verified),
                     int(fact.active),
+                    fact.fact_key,
                     now,
                     now,
                 ),
             )
         assert cur.lastrowid is not None
         return self.get_fact(cur.lastrowid)
+
+    def update_fact(self, fact: ProfileFact) -> ProfileFact:
+        """Overwrite a fact's content in place (its id, and so its citations, are kept)."""
+        if fact.id is None:
+            raise ValueError("update_fact needs a fact id")
+        with self.db.transaction() as c:
+            cur = c.execute(
+                "UPDATE profile_facts SET category=?, title=?, organization=?, start_date=?,"
+                " end_date=?, description=?, metrics=?, tags=?, technologies=?,"
+                " source_document_id=?, verified=?, active=?, fact_key=?, updated_at=?"
+                " WHERE id=?",
+                (
+                    fact.category.value,
+                    fact.title,
+                    fact.organization,
+                    fact.start_date,
+                    fact.end_date,
+                    fact.description,
+                    to_json(fact.metrics),
+                    to_json(fact.tags),
+                    to_json(fact.technologies),
+                    fact.source_document_id,
+                    int(fact.verified),
+                    int(fact.active),
+                    fact.fact_key,
+                    utc_now_iso(),
+                    fact.id,
+                ),
+            )
+            if cur.rowcount == 0:
+                raise NotFoundError(f"Profile fact {fact.id} not found")
+        return self.get_fact(fact.id)
+
+    def get_fact_by_key(self, key: str) -> ProfileFact | None:
+        row = self.db.query_one("SELECT * FROM profile_facts WHERE fact_key=?", (key,))
+        return None if row is None else self._row_to_fact(row)
 
     def get_fact(self, fact_id: int) -> ProfileFact:
         row = self.db.query_one("SELECT * FROM profile_facts WHERE id=?", (fact_id,))
@@ -210,6 +250,55 @@ class SQLitePersonalStore:
                 (skill.name, skill.category, skill.proficiency, to_json(skill.evidence_fact_ids)),
             )
         return skill.model_copy(update={"id": cur.lastrowid})
+
+    def upsert_skill(self, skill: Skill) -> Skill:
+        with self.db.transaction() as c:
+            c.execute(
+                "INSERT INTO skills (name, category, proficiency, evidence_fact_ids)"
+                " VALUES (?,?,?,?) ON CONFLICT(name) DO UPDATE SET category=excluded.category,"
+                " proficiency=excluded.proficiency, evidence_fact_ids=excluded.evidence_fact_ids",
+                (skill.name, skill.category, skill.proficiency, to_json(skill.evidence_fact_ids)),
+            )
+        return next(s for s in self.list_skills() if s.name == skill.name)
+
+    def delete_skills_except(self, names: set[str]) -> int:
+        removed = 0
+        with self.db.transaction() as c:
+            for r in c.execute("SELECT name FROM skills").fetchall():
+                if r["name"] not in names:
+                    c.execute("DELETE FROM skills WHERE name=?", (r["name"],))
+                    removed += 1
+        return removed
+
+    # ================================================================ style
+    def save_style_profile(self, style: StyleProfile) -> StyleProfile:
+        now = utc_now_iso()
+        with self.db.transaction() as c:
+            cur = c.execute(
+                "INSERT INTO style_profiles (features, sample_document_ids, computed_at)"
+                " VALUES (?,?,?)",
+                (to_json(style.features), to_json(style.sample_document_ids), now),
+            )
+        return style.model_copy(update={"id": cur.lastrowid, "computed_at": now})
+
+    def latest_style_profile(self) -> StyleProfile | None:
+        r = self.db.query_one("SELECT * FROM style_profiles ORDER BY id DESC LIMIT 1")
+        if r is None:
+            return None
+        return StyleProfile(
+            id=r["id"],
+            features=from_json(r["features"], {}),
+            sample_document_ids=from_json(r["sample_document_ids"], []),
+            computed_at=r["computed_at"],
+        )
+
+    def list_documents(self, kind: DocumentKind | None = None) -> list[Document]:
+        sql, params = "SELECT id FROM documents", cast(tuple[str, ...], ())
+        if kind is not None:
+            sql, params = sql + " WHERE kind=?", (kind.value,)
+        return [
+            self.get_document(int(r["id"])) for r in self.db.query(sql + " ORDER BY id", params)
+        ]
 
     def list_skills(self) -> list[Skill]:
         return [

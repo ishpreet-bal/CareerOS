@@ -12,6 +12,7 @@ PERSONAL_TABLES = frozenset(
         "style_profiles",
         "applications",
         "application_events",
+        "profile_imports",
     }
 )
 

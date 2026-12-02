@@ -211,6 +211,8 @@ class ProfileFact(_Model):
     source_document_id: int | None = None
     verified: bool = False
     active: bool = True
+    #: Stable user-chosen key (profile import); re-imports update the fact in place.
+    fact_key: str | None = None
 
 
 class Skill(_Model):
@@ -219,6 +221,15 @@ class Skill(_Model):
     category: str | None = None
     proficiency: str | None = None
     evidence_fact_ids: list[int] = Field(default_factory=list)
+
+
+class StyleProfile(_Model):
+    """Deterministic stylometric features of the candidate's writing samples (M5)."""
+
+    id: int | None = None
+    features: dict[str, float]
+    sample_document_ids: list[int] = Field(default_factory=list)
+    computed_at: str | None = None
 
 
 class Document(_Model):

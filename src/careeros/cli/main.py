@@ -9,10 +9,12 @@ from typing import Annotated
 import typer
 
 from careeros import __version__
+from careeros.cli.common import ConfigDirOpt, load
+from careeros.cli.profile_cmd import profile_app
 from careeros.context import open_context
 from careeros.core.backup import backup_database, restore_database, verify_backup
 from careeros.core.clock import utc_now
-from careeros.core.config import AppConfig, load_config
+from careeros.core.config import AppConfig
 from careeros.core.db import DB_FILENAME
 from careeros.core.errors import CareerOSError
 from careeros.cost.report import build_report, format_report
@@ -26,17 +28,11 @@ app = typer.Typer(no_args_is_help=True, add_completion=False, help="CareerOS (mo
 config_app = typer.Typer(no_args_is_help=True, help="Inspect configuration.")
 app.add_typer(config_app, name="config")
 
-ConfigDirOpt = Annotated[
-    Path | None, typer.Option("--config-dir", help="Directory containing careeros YAML files.")
-]
+app.add_typer(profile_app, name="profile")
 
 
 def _load(config_dir: Path | None) -> AppConfig:
-    try:
-        return load_config(config_dir)
-    except CareerOSError as exc:
-        typer.secho(str(exc), fg=typer.colors.RED, err=True)
-        raise typer.Exit(2) from exc
+    return load(config_dir)
 
 
 @app.command()
