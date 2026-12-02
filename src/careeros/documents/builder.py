@@ -213,7 +213,9 @@ def claim_sentence(f: ProfileFact, *, lead: bool = True) -> str:
         if lead and f.organization and f.category is FactCategory.EXPERIENCE
         else ""
     )
-    if f.category is FactCategory.PROJECT and lead:
+    # "For Pockit, I'm building Pockit..." would repeat itself: skip the lead then.
+    name = f.title.split(" (")[0].split()[0].lower()
+    if f.category is FactCategory.PROJECT and lead and name not in desc.lower()[:60]:
         where = f"For {f.title}, "
     if low.endswith("ing"):
         return f"{where}I'm {_lower_first(desc)}."
@@ -255,7 +257,7 @@ def build_letter(
     resp = analysis.get("responsibilities") or []
     hook = ""
     if terms:
-        hook = f"The posting asks for {' and '.join(terms)}. "
+        hook = f"The posting asks for {' and '.join(terms)} experience. "
     elif resp:
         hook = f"The posting describes the work as: {resp[0].rstrip('.')}. "
     body = [hook + claim_sentence(ranked[0])] if ranked else []
