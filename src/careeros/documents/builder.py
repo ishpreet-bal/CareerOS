@@ -45,6 +45,25 @@ _PAST_VERBS = frozenset(
         "shipped",
     ]
 )
+_PRESENT_VERBS = frozenset(
+    [
+        "write",
+        "own",
+        "manage",
+        "coordinate",
+        "secure",
+        "build",
+        "design",
+        "lead",
+        "run",
+        "maintain",
+        "develop",
+        "support",
+        "help",
+        "teach",
+        "create",
+    ]
+)
 DEFAULT_QUESTIONS = (
     "Why are you interested in this role?",
     "Describe a project you are proud of.",
@@ -183,6 +202,30 @@ def _lower_first(text: str) -> str:
     return text[:1].lower() + text[1:] if text and not text[:2].isupper() else text
 
 
+def claim_sentence(f: ProfileFact, *, lead: bool = True) -> str:
+    """A first-person sentence that says exactly what the fact says (truthful by
+    construction: the words are the fact's own, only the grammar changes)."""
+    desc = f.description.rstrip(".")
+    first = desc.split(" ", 1)[0]
+    low = first.lower()
+    where = (
+        f"At {f.organization}, "
+        if lead and f.organization and f.category is FactCategory.EXPERIENCE
+        else ""
+    )
+    if f.category is FactCategory.PROJECT and lead:
+        where = f"For {f.title}, "
+    if low.endswith("ing"):
+        return f"{where}I'm {_lower_first(desc)}."
+    if low.endswith("ed") or low in _PAST_VERBS or low in _PRESENT_VERBS:
+        return f"{where}I {_lower_first(desc)}."
+    if low in ("primary", "lead", "main"):
+        return f"{where}I'm the {_lower_first(desc)}."
+    if low in ("one", "part"):
+        return f"{where}I'm {_lower_first(desc)}."
+    return f'My {f.category.value} "{f.title}": {desc}.'
+
+
 def build_letter(
     profile: CandidateProfile,
     facts: list[ProfileFact],
@@ -190,8 +233,11 @@ def build_letter(
     company: str,
     analysis: dict[str, Any],
     top_fact_ids: list[int] | None = None,
+    have_terms: list[str] | None = None,
 ) -> tuple[str, list[int]]:
-    """A plain, truthful template letter. Returns (text, cited fact ids)."""
+    """A plain, truthful template letter that also follows the writing rules in
+    ``quality/human_style.py``: names the employer, uses the posting's own terms, varies
+    sentence length, no stock phrases or em dashes. Returns (text, cited fact ids)."""
     ranked = sorted(
         (f for f in facts if f.category is not FactCategory.EDUCATION),
         key=lambda f: relevance(f, analysis, top_fact_ids or []),
@@ -199,25 +245,33 @@ def build_letter(
     )[:2]
     edu = next((f for f in facts if f.category is FactCategory.EDUCATION), None)
     cited = [f.id for f in ranked if f.id] + ([edu.id] if edu and edu.id else [])
+    opening = f"I'm applying for the {job_title} role."
+    if edu:
+        degree = edu.title.replace(" (in progress)", "")
+        opening += (
+            f" I'm working toward a {degree} at {edu.organization}." if edu.organization else ""
+        )
+    terms = (have_terms or analysis.get("required_skills") or [])[:2]
+    resp = analysis.get("responsibilities") or []
+    hook = ""
+    if terms:
+        hook = f"The posting asks for {' and '.join(terms)}. "
+    elif resp:
+        hook = f"The posting describes the work as: {resp[0].rstrip('.')}. "
+    body = [hook + claim_sentence(ranked[0])] if ranked else []
+    if len(ranked) > 1:
+        body.append(
+            claim_sentence(ranked[1]) + f" I'd like to bring that kind of work to {company}."
+        )
+    elif ranked:
+        body[-1] += f" I'd like to bring that kind of work to {company}."
     paras = [
         f"Dear {company} hiring team,",
-        f"I am applying for the {job_title} role at {company}.",
+        opening,
+        *body,
+        "Thanks for reading. My resume has the details, and I'm happy to walk through any of it.",
+        f"Sincerely,\n{profile.full_name or ''}".rstrip(),
     ]
-    if edu:
-        paras[-1] += f" I am currently studying toward a {edu.title.replace(' (in progress)', '')}."
-    for f in ranked:
-        desc = f.description.rstrip(".")
-        first = desc.split(" ", 1)[0].lower()
-        if first.endswith("ed") or first in _PAST_VERBS:
-            paras.append(f'In my {f.category.value} "{f.title}", I {_lower_first(desc)}.')
-        else:
-            paras.append(f'My {f.category.value} "{f.title}" is relevant: {desc}.')
-    resp = analysis.get("responsibilities") or []
-    if resp:
-        paras.append(f"The role's focus is described as: {resp[0].rstrip('.')}.")
-    paras.append("Thank you for considering my application.")
-    name = profile.full_name or ""
-    paras.append(f"Sincerely,\n{name}".rstrip())
     return "\n\n".join(paras) + "\n", cited
 
 

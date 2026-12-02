@@ -16,9 +16,21 @@ from careeros.documents.truthfulness import GroundingFact, check_bullets, check_
 from careeros.domain.models import ResultStatus, WorkerResult
 from careeros.llm.contracts import ModelRequest
 from careeros.profile.style import distance
+from careeros.quality.human_style import check_text
 from careeros.workers.base import OutputValidationError, StepContext
 from careeros.workers.generic import SYSTEM_PROMPT, validate_payload
 
+#: Writing rules (docs/research/writing-and-screening.md). Drafts are checked against
+#: them (quality/human_style.py) and sent back with the specific problems if they fail.
+WRITING_RULES = (
+    "Write like this candidate, not like a template: first person, plain words, short and "
+    "long sentences mixed. Name the employer and use the posting's own terms for skills the "
+    "candidate really has. One concrete detail beats three adjectives. Never use em dashes, "
+    "'not only ... but also', or words like delve, showcase, underscore, leverage, pivotal, "
+    "passionate, seamless, testament, synergy. Never open with 'I am writing to express my "
+    "interest'. Resume bullets: start with a plain past-tense verb (present tense for current "
+    "work), say what was done, how, and the result, using only numbers in the cited facts."
+)
 GROUNDING_RULES = (
     "Use ONLY the candidate facts listed below. Cite the id(s) of the fact(s) each "
     "statement relies on. Never add numbers, employers, tools or results that are not in "
@@ -41,6 +53,7 @@ def _common(step: StepContext, task: str, output_hint: str) -> ModelRequest:
         f"Job: {step.params.get('job_title', '')} at {step.params.get('company', '')}",
         "Job requirements: " + json.dumps(step.params.get("job_skills", [])),
         GROUNDING_RULES,
+        WRITING_RULES,
         "Candidate facts: " + json.dumps(facts, sort_keys=True),
         "Output: " + output_hint,
     ]
@@ -61,6 +74,7 @@ def _common(step: StepContext, task: str, output_hint: str) -> ModelRequest:
             "grounding_facts": facts,
             "job_title": step.params.get("job_title", ""),
             "company": step.params.get("company", ""),
+            "job_skills": step.params.get("job_skills", []),
         },
     )
 
@@ -84,7 +98,12 @@ class ResumeTailorWorker:
             raise OutputValidationError(
                 "unsupported claims: " + "; ".join(str(v) for v in violations[:5])
             )
+        text = "\n".join(str(b.get("text", "")) for b in result.output.get("bullets", []))
+        report = check_text(text, kind="bullets")
+        if not report.passed:
+            raise OutputValidationError("writing check failed: " + report.feedback())
         result.metrics["unsupported_claims"] = 0
+        result.metrics["writing_score"] = report.score
         return result
 
 
@@ -117,6 +136,20 @@ class CoverLetterWorker:
                 "unsupported claims: " + "; ".join(str(v) for v in violations[:5])
             )
         result.metrics["unsupported_claims"] = 0
+        terms = [str(t) for t in step.params.get("job_skills", [])] + [
+            w for w in str(step.params.get("job_title", "")).split() if len(w) > 3
+        ]
+        report = check_text(
+            str(result.output.get("letter", "")),
+            kind="letter",
+            company=str(step.params.get("company", "")) or None,
+            posting_terms=terms,
+            style_profile=step.params.get("style_features") or None,
+            max_style_distance=float(step.params.get("max_style_distance") or 0.45),
+        )
+        if not report.passed:
+            raise OutputValidationError("writing check failed: " + report.feedback())
+        result.metrics["writing_score"] = report.score
         style = step.params.get("style_features")
         if isinstance(style, dict) and style:
             d = distance(style, str(result.output["letter"]))

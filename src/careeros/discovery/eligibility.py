@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from careeros.core.config import AppConfig
+from careeros.discovery.normalize import terms_in
 from careeros.domain.models import (
     CandidateProfile,
     EligibilityAssessment,
@@ -143,14 +144,18 @@ def _location(job: Job, c: Candidate, cfg: AppConfig) -> RuleResult:
 
 
 def _term(job: Job, c: Candidate) -> RuleResult:
-    terms = [str(t).lower() for t in c.profile.preferences.get("terms") or []]
-    if not job.term:
+    """Pass when ANY term the posting offers is one you can take (postings often list
+    several, e.g. "Summer 2027, Fall 2027")."""
+    wanted = {str(t).lower() for t in c.profile.preferences.get("terms") or []}
+    offered = terms_in(job.term, job.title, job.description_raw)
+    if not offered:
         return RuleResult("term", "pass", "posting states no term")
-    if not terms:
+    if not wanted:
         return RuleResult("term", "unknown", "your available terms are unknown")
-    if job.term.lower() in terms:
-        return RuleResult("term", "pass", job.term)
-    return RuleResult("term", "fail", f"{job.term} not in your terms")
+    ok = [t for t in offered if t.lower() in wanted]
+    if ok:
+        return RuleResult("term", "pass", ", ".join(ok))
+    return RuleResult("term", "fail", f"{', '.join(offered)} not in your terms")
 
 
 def assess(

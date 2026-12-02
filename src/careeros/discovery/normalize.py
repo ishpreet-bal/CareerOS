@@ -166,6 +166,19 @@ def term_from(*texts: str | None) -> str | None:
     return None
 
 
+def terms_in(*texts: str | None) -> list[str]:
+    """Every 'Season YYYY' term the texts mention, normalized, in order, no repeats."""
+    out: list[str] = []
+    for t in texts:
+        for m in _TERM_RE.finditer(t or ""):
+            season = m.group(1).capitalize().replace("Autumn", "Fall")
+            year = m.group(2)
+            term = f"{season} {'20' + year if len(year) == 2 else year}"
+            if term not in out:
+                out.append(term)
+    return out
+
+
 _INTERN_RE = re.compile(r"\b(intern|internship|co-?op|coop|student|placement|apprentice)\b", re.I)
 
 

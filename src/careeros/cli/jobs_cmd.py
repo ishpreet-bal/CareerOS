@@ -237,3 +237,77 @@ def prepare_cmd(
     if pkg.style_distance is not None:
         typer.echo(f"  cover-letter style distance: {pkg.style_distance} (lower = more like you)")
     typer.echo(f"  files: {pkg.export_dir}")
+
+
+@apply_app.command("check")
+def check_cmd(
+    text_file: Path,
+    job: Annotated[int | None, typer.Option(help="Job id, to check against its posting.")] = None,
+    kind: Annotated[str, typer.Option(help="letter | answer | bullets")] = "letter",
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """Run the writing check (and ATS keyword coverage with --job) on any text you wrote."""
+    from careeros.discovery.service import analyze_job
+    from careeros.documents.keywords import coverage, posting_terms
+    from careeros.quality.human_style import check_text
+
+    cfg = load(config_dir)
+    text = text_file.read_text(encoding="utf-8")
+    with open_context(cfg) as ctx:
+        style = ctx.personal.latest_style_profile()
+        company, terms = None, []
+        if job is not None:
+            j = ctx.jobs.get(job)
+            company = ctx.companies.get(j.company_id).name
+            terms = posting_terms(ctx.jobs.get_analysis(job) or analyze_job(ctx, job), j.title)
+            cov = coverage(terms, text, ctx.personal.list_facts(), ctx.personal.list_skills())
+            typer.echo("\n".join(cov.lines()))
+        r = check_text(text, kind=kind, company=company, posting_terms=terms,
+                       style_profile=style.features if style else None)  # fmt: skip
+    typer.echo(f"Writing check: {r.score}/100 {'PASS' if r.passed else 'NEEDS WORK'}")
+    for i in r.issues:
+        typer.echo(f"- {i}")
+
+
+@apply_app.command("batch")
+def batch_cmd(
+    top: Annotated[int, typer.Option(help="How many shortlisted jobs to prepare.")] = 10,
+    deterministic: Annotated[
+        bool, typer.Option("--deterministic", help="No models at all ($0).")
+    ] = False,
+    eligible_only: Annotated[
+        bool, typer.Option("--eligible-only", help="Skip jobs needing your confirmation.")
+    ] = False,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """Prepare packages for the top shortlisted jobs that do not have one yet."""
+    from careeros.documents.service import prepare_deterministic, prepare_with_models
+    from careeros.matching.shortlist import shortlist
+
+    cfg = load(config_dir)
+    done = 0
+    with open_context(cfg) as ctx:
+        for row in shortlist(ctx, top=10_000):
+            if done >= top:
+                break
+            if row.application_status not in (None, "shortlisted"):
+                continue
+            if eligible_only and row.verdict != "eligible":
+                continue
+            try:
+                pkg = (prepare_deterministic if deterministic else prepare_with_models)(
+                    ctx, row.job_id
+                )
+            except CareerOSError as exc:
+                typer.echo(f"#{row.job_id} {row.title} - {row.company}: SKIPPED ({exc})")
+                if "API_KEY" in str(exc) or "approval" in str(exc).lower():
+                    raise typer.Exit(1) from exc
+                continue
+            done += 1
+            style = pkg.letter_style
+            typer.echo(
+                f"#{row.job_id} {row.title} - {row.company}: keywords "
+                f"{pkg.keywords.ratio if pkg.keywords else 0:.0%}, letter "
+                f"{style.score if style else '-'}/100, resume pages {pkg.resume_pages}"
+            )
+    typer.echo(f"Prepared {done} package(s). Review them before submitting anything.")

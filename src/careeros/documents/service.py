@@ -16,15 +16,18 @@ from careeros.context import AppContext
 from careeros.core.db import from_json
 from careeros.core.errors import CareerOSError
 from careeros.discovery.service import analyze_job
+from careeros.documents import jake
 from careeros.documents.builder import (
     build_answers,
     build_letter,
     build_resume,
     grounding,
     header_of,
+    relevance,
     render_answers,
     render_resume,
 )
+from careeros.documents.keywords import Coverage, coverage, posting_terms
 from careeros.documents.truthfulness import (
     GroundingFact,
     Violation,
@@ -41,6 +44,7 @@ from careeros.domain.models import (
 )
 from careeros.llm.base import ModelAdapter
 from careeros.profile.style import distance
+from careeros.quality.human_style import StyleReport, check_text
 
 
 @dataclass
@@ -57,6 +61,12 @@ class Package:
     style_distance: float | None = None
     objective_id: int | None = None
     notes: list[str] = field(default_factory=list)
+    #: ATS keyword coverage of the tailored resume against the posting.
+    keywords: Coverage | None = None
+    #: Writing check of the cover letter (rules H1-H7).
+    letter_style: StyleReport | None = None
+    resume_pdf: Path | None = None
+    resume_pages: int | None = None
 
 
 def _context(ctx: AppContext, job_id: int) -> dict[str, Any]:
@@ -130,14 +140,39 @@ def _store(
     method: str,
     objective_id: int | None,
     unsupported: int,
+    rewrites: dict[int, str] | None = None,
 ) -> Package:
     job = c["job"]
+    out = ctx.data_dir / "exports" / f"job-{job.id}"
+    out.mkdir(parents=True, exist_ok=True)
+    # Jake's Resume (LaTeX -> one-page PDF), keyword coverage and the writing check.
+    terms = posting_terms(c["analysis"], job.title)
+    rel = {f.id: relevance(f, c["analysis"], c["top"]) for f in c["facts"] if f.id}
+    jr = jake.build(c["profile"], c["facts"], c["skills"], rel, terms, rewrites)
+    fit = jake.fit_one_page(jr, out / "resume.pdf")
+    resume_tex = jr.render()
+    (out / "resume.tex").write_text(resume_tex, encoding="utf-8")
+    kw = coverage(terms, jr.text(), c["facts"], c["skills"])
+    letter_style = check_text(
+        letter_md,
+        kind="letter",
+        company=c["company"].name,
+        posting_terms=terms + [w for w in job.title.split() if len(w) > 3],
+        style_profile=c["style"],
+    )
+    answer_styles = [
+        check_text(a, kind="answer", style_profile=c["style"])
+        for a in answers_md.split("\n## ")[1:]
+    ]
+    (out / "report.md").write_text(
+        _report(c, kw, letter_style, answer_styles, fit, method), encoding="utf-8"
+    )
     assert job.id is not None
     title = f"{job.title} - {c['company'].name}"
     store = ctx.personal
     ids: dict[str, int] = {}
     for kind, body in (
-        (DocumentKind.RESUME_TAILORED, resume_md),
+        (DocumentKind.RESUME_TAILORED, resume_tex),
         (DocumentKind.COVER_LETTER, letter_md),
         (DocumentKind.APPLICATION_ANSWERS, answers_md),
     ):
@@ -146,7 +181,7 @@ def _store(
             Document(
                 kind=kind,
                 title=title,
-                format="md",
+                format="tex" if kind is DocumentKind.RESUME_TAILORED else "md",
                 job_id=job.id,
                 version=len(prev) + 1,
                 parent_document_id=prev[-1].id if prev else None,
@@ -175,8 +210,6 @@ def _store(
         store.update_application_status(
             app.id, ApplicationStatus.READY_FOR_REVIEW, details={"method": method}
         )
-    out = ctx.data_dir / "exports" / f"job-{job.id}"
-    out.mkdir(parents=True, exist_ok=True)
     (out / "resume.md").write_text(resume_md, encoding="utf-8")
     (out / "cover_letter.md").write_text(letter_md, encoding="utf-8")
     (out / "answers.md").write_text(answers_md, encoding="utf-8")
@@ -193,7 +226,56 @@ def _store(
         unsupported_claims=unsupported,
         style_distance=style,
         objective_id=objective_id,
+        keywords=kw,
+        letter_style=letter_style,
+        resume_pdf=fit["pdf"],
+        resume_pages=fit["pages"],
     )
+
+
+def _report(
+    c: dict[str, Any],
+    kw: Coverage,
+    letter: StyleReport,
+    answers: list[StyleReport],
+    fit: dict[str, Any],
+    method: str,
+) -> str:
+    job = c["job"]
+    lines = [
+        f"# {job.title} - {c['company'].name}",
+        "",
+        f"Prepared by CareerOS ({method}). Nothing was submitted.",
+        f"Posting: {job.url or '-'}",
+        "",
+        "## Resume (Jake's template)",
+        f"- pages: {fit['pages'] if fit['pages'] is not None else 'not compiled (no pdflatex)'}"
+        + (
+            f"; {fit['dropped_to_fit']} least-relevant bullet(s) dropped to fit"
+            if fit["dropped_to_fit"]
+            else ""
+        ),
+        "",
+        "## ATS keywords",
+        *[f"- {x.strip()}" for x in kw.lines()],
+        "",
+        f"## Cover letter writing check: {letter.score}/100 "
+        + ("PASS" if letter.passed else "NEEDS WORK"),
+        *([f"- {i}" for i in letter.issues] or ["- no issues found"]),
+        *[f"- {k}: {v}" for k, v in letter.metrics.items()],
+        "",
+        "## Answers writing check",
+        *[
+            f"- answer {n}: {a.score}/100" + (f" ({a.feedback(3)})" if a.issues else "")
+            for n, a in enumerate(answers, start=1)
+        ],
+        "",
+        "All statements cite your profile facts (truthfulness rules T1-T5).",
+        "No checker can promise how an employer's AI detector scores a text; specific, true",
+        "writing in your own voice is the goal. Read it once and change anything that does",
+        "not sound like you.",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def prepare_deterministic(ctx: AppContext, job_id: int) -> Package:
@@ -201,8 +283,10 @@ def prepare_deterministic(ctx: AppContext, job_id: int) -> Package:
     c = _context(ctx, job_id)
     job, company = c["job"], c["company"]
     resume = build_resume(c["profile"], c["facts"], c["skills"], c["analysis"], c["top"])
+    terms = posting_terms(c["analysis"], job.title)
+    have = coverage(terms, "", c["facts"], c["skills"]).addable
     letter, letter_ids = build_letter(
-        c["profile"], c["facts"], job.title, company.name, c["analysis"], c["top"]
+        c["profile"], c["facts"], job.title, company.name, c["analysis"], c["top"], have
     )
     answers = build_answers(c["facts"], job.title, company.name, c["analysis"])
     violations = _check_all(c, resume.bullets(), letter, letter_ids)
@@ -298,4 +382,5 @@ def collect(ctx: AppContext, job_id: int, objective_id: int) -> Package:
         method="model",
         objective_id=objective_id,
         unsupported=0,
+        rewrites=rewrites,
     )
