@@ -1,6 +1,6 @@
 # CareerOS — Architecture & Implementation Plan (v3)
 
-Status: **APPROVED (with amendments in §0).** M0–M9 implemented and tested offline, with Phase A/B and hardening C1–C8 (§17–19); M10 scaffolded but locked (§20). What remains needs your input: `docs/CONNECTING.md`.
+Status: **APPROVED (with amendments in §0).** M0–M9 implemented and tested offline, with Phase A/B and hardening C1–C8 (§17–19); M10 enabled within the owner's written approval (Anthropic Haiku/Sonnet, $5/month, to 2027-01-01; §20). What remains needs your input: `docs/CONNECTING.md`.
 Nothing is deployed, purchased or configured against a paid service.
 
 ---
@@ -947,7 +947,7 @@ one starts. All milestones through M9 run entirely on mock, scripted or manual a
 | **M7** ✅ | Research and matching | Bounded employer research with caching and freshness; TF-IDF/rule matching; shortlist report | Repeated research on the same company costs $0; ranked shortlist produced |
 | **M8** ✅ | Documents and quality | Resume tailoring, cover letters, application answers, truthfulness checker, rubric reviewer, style scoring, document rendering | Golden tests: 0 unsupported claims; style distance reported; drafts produced via mock or manual bridge |
 | **M9** ✅ | Tracking and reporting | Application lifecycle + events, deadlines, outcome analytics, cost/quality dashboard (static HTML/CLI), encrypted local `snapshot/restore` (never committed, A2) | End-to-end mock run from discovery → package → tracked application |
-| **M10** (scaffolded, locked) | Real providers (**only with explicit approval**) | Implement chosen adapter(s), verified pricing, approval record, small budget, kill switch, contract tests vs mock | Not started unless you authorize a provider, a budget cap and an expiry in writing |
+| **M10** ✅ (approved 2026-12-02) | Real providers (**only with explicit approval**) | Implement chosen adapter(s), verified pricing, approval record, small budget, kill switch, contract tests vs mock | Not started unless you authorize a provider, a budget cap and an expiry in writing |
 
 ---
 
@@ -1677,4 +1677,16 @@ service unless you enable it (`docs/CONNECTING.md`).
 3. **The no-network guard** (`tests/test_no_real_execution.py`) now names the only files
    allowed network or SDK imports: the job-board client and the M10 adapter.
 4. **Manual AI bridge (A5)** is not built; it remains an optional future capability.
+
+### 20.3 M10 approval (2026-12-02)
+
+The owner approved real execution in writing: provider Anthropic; models Claude Haiku 5.5
+and Sonnet 5.5 (profiles `claude-tier3`, `claude-tier2`, prices verified 2026-12-02);
+$5/month hard cap; 30 days. Implementation: `ExecutionConfig.real_models`; real budgets
+allowed only in real mode; `AppConfig.enabled_models()` returns exactly the approved real
+models in real mode; `AdapterRegistry.register(..., allow_real=True)` only from the Career
+Manager in real mode after the approval check; `check_call_allowed` re-checks approval,
+coverage, expiry, kill switch and cap per call; spend goes to the `real` budget ledger and
+`cost_is_simulated = 0`. Tests: `tests/test_real_execution_m10.py` (fake client, no network).
+Job sources were extended at the same time (SimplifyJobs, Hacker News; ADR 0009 addendum).
 

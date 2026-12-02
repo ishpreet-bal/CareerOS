@@ -59,6 +59,8 @@ class BudgetManager:
     def __init__(self, db: Database, config: AppConfig) -> None:
         self.db = db
         self.config = config
+        #: Real money (M10, approved) and simulated spend are separate ledgers.
+        self.mode = "real" if config.execution.mode == "real" else MODE
 
     # ---------------------------------------------------------------- setup
     def _ensure(
@@ -74,7 +76,7 @@ class BudgetManager:
         row = self.db.query_one(
             "SELECT id, limit_usd FROM budgets WHERE scope=? AND scope_ref=? AND period=?"
             " AND mode=?",
-            (scope, scope_ref, period, MODE),
+            (scope, scope_ref, period, self.mode),
         )
         if row is not None:
             if clamp and limit < row["limit_usd"] - 1e-12:
@@ -88,11 +90,11 @@ class BudgetManager:
             c.execute(
                 "INSERT OR IGNORE INTO budgets (scope, scope_ref, period, limit_usd, mode)"
                 " VALUES (?,?,?,?,?)",
-                (scope, scope_ref, period, limit, MODE),
+                (scope, scope_ref, period, limit, self.mode),
             )
         row = self.db.query_one(
             "SELECT id FROM budgets WHERE scope=? AND scope_ref=? AND period=? AND mode=?",
-            (scope, scope_ref, period, MODE),
+            (scope, scope_ref, period, self.mode),
         )
         assert row is not None
         return int(row["id"])
@@ -109,7 +111,7 @@ class BudgetManager:
             self._ensure(
                 "global_month",
                 "all",
-                b.simulated_monthly_usd,
+                b.real_monthly_usd if self.mode == "real" else b.simulated_monthly_usd,
                 utc_now().strftime("%Y-%m"),
                 clamp=True,
             ),
@@ -259,6 +261,7 @@ class BudgetManager:
     @staticmethod
     def raise_limit_in(c: sqlite3.Connection, scope: str, scope_ref: str, extra_usd: float) -> None:
         c.execute(
-            "UPDATE budgets SET limit_usd = limit_usd + ? WHERE scope=? AND scope_ref=? AND mode=?",
-            (extra_usd, scope, scope_ref, MODE),
+            # An approved increase applies to the objective/task line in either ledger.
+            "UPDATE budgets SET limit_usd = limit_usd + ? WHERE scope=? AND scope_ref=?",
+            (extra_usd, scope, scope_ref),
         )

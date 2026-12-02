@@ -71,6 +71,8 @@ class SourceKind(StrEnum):
     RSS = "rss"
     MANUAL = "manual"
     URL = "url"
+    SIMPLIFY = "simplify"
+    HN = "hn"
 
 
 class EligibilityVerdict(StrEnum):

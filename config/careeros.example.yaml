@@ -52,17 +52,47 @@ limits:
 
 discovery:
   # Live job-board fetching is OFF. To turn it on (ADR 0009): set allow_network: true AND
-  # allow boards-api.greenhouse.io, api.lever.co, api.ashbyhq.com in the environment's
-  # network policy. Until then use `careeros jobs add` or `careeros jobs discover --from-dir`.
+  # allow boards-api.greenhouse.io, api.lever.co, api.ashbyhq.com, hn.algolia.com and
+  # raw.githubusercontent.com in the environment's network policy. Until then use `careeros jobs add` or `careeros jobs discover --from-dir`.
   allow_network: false
   requests_per_minute: 10
   timeout_seconds: 20
   internships_only: true
-  boards: []
-    # Add employers that post on a public ATS board, for example:
-    # - {kind: greenhouse, slug: <board token from boards.greenhouse.io/<token>>, company: <Name>}
-    # - {kind: lever,      slug: <site from jobs.lever.co/<site>>,               company: <Name>}
-    # - {kind: ashby,      slug: <name from jobs.ashbyhq.com/<name>>,            company: <Name>}
+  boards:
+    # Aggregated internship lists (open data on GitHub; postings from company career
+    # sites, Workday, LinkedIn and more, curated by SimplifyJobs). Includes off-season terms.
+    - {kind: simplify, slug: Summer2027-Internships, company: SimplifyJobs}
+    # Newest "Ask HN: Who is hiring?" thread.
+    - {kind: hn, slug: latest, company: Hacker News}
+    # Employer boards (Greenhouse / Lever / Ashby). Slugs are checked on each run;
+    # a wrong one is reported and skipped.
+    - {kind: greenhouse, slug: anthropic, company: Anthropic}
+    - {kind: greenhouse, slug: databricks, company: Databricks}
+    - {kind: greenhouse, slug: stripe, company: Stripe}
+    - {kind: greenhouse, slug: cloudflare, company: Cloudflare}
+    - {kind: greenhouse, slug: figma, company: Figma}
+    - {kind: greenhouse, slug: faire, company: Faire}
+    - {kind: greenhouse, slug: robinhood, company: Robinhood}
+    - {kind: greenhouse, slug: samsara, company: Samsara}
+    - {kind: greenhouse, slug: scaleai, company: Scale AI}
+    - {kind: greenhouse, slug: discord, company: Discord}
+    - {kind: greenhouse, slug: reddit, company: Reddit}
+    - {kind: greenhouse, slug: dropbox, company: Dropbox}
+    - {kind: greenhouse, slug: instacart, company: Instacart}
+    - {kind: greenhouse, slug: lyft, company: Lyft}
+    - {kind: greenhouse, slug: asana, company: Asana}
+    - {kind: greenhouse, slug: gitlab, company: GitLab}
+    - {kind: greenhouse, slug: vercel, company: Vercel}
+    - {kind: lever, slug: palantir, company: Palantir}
+    - {kind: lever, slug: spotify, company: Spotify}
+    - {kind: ashby, slug: openai, company: OpenAI}
+    - {kind: ashby, slug: cohere, company: Cohere}
+    - {kind: ashby, slug: wealthsimple, company: Wealthsimple}
+    - {kind: ashby, slug: notion, company: Notion}
+    - {kind: ashby, slug: ramp, company: Ramp}
+    - {kind: ashby, slug: linear, company: Linear}
+    - {kind: ashby, slug: replit, company: Replit}
+    - {kind: ashby, slug: 1password, company: 1Password}
 
 eligibility:
   # Where to SEARCH. These are not statements about the candidate's status.

@@ -18,7 +18,7 @@ from careeros.discovery.normalize import (
     role_family,
     term_from,
 )
-from careeros.discovery.sources import PARSERS, Fetcher, SourceError
+from careeros.discovery.sources import PARSERS, Fetcher, SourceError, parse_simplify
 from careeros.domain.models import Company, EligibilityAssessment, Job, JobStatus
 
 
@@ -103,7 +103,21 @@ def discover(
         summary.boards.append(res)
         sid = ctx.jobs.source_id(board.kind, {"slug": board.slug, "company": board.company})
         try:
-            postings = PARSERS[board.kind](fetcher.get_json(board), board.company)
+            payload = fetcher.get_json(board)
+            if board.kind == "simplify":
+                dc = ctx.config.discovery
+                postings = parse_simplify(
+                    payload,
+                    board.company,
+                    categories=dc.aggregate_categories,
+                    countries=tuple(
+                        dc.aggregate_countries
+                        if dc.aggregate_countries is not None
+                        else ctx.config.eligibility.target_countries
+                    ),
+                )
+            else:
+                postings = PARSERS[board.kind](payload, board.company)
         except SourceError as exc:
             res.error = str(exc)
             ctx.jobs.mark_polled(sid, f"error: {exc}")

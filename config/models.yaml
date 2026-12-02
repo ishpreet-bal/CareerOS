@@ -72,3 +72,27 @@ models:
 #    effort_levels: [low, medium, high, max]
 #    pricing: {input_per_mtok: null, output_per_mtok: null, simulated: false, verified_at: null}
 #    enabled: false
+
+  # ---- Real models (M10). Never enabled here: they run only in `mode: real` when listed
+  # in execution.real_models (local config) AND covered by an approval record. Prices are
+  # Anthropic list prices verified on 2026-12-02 (platform.claude.com/docs/en/about-claude/pricing).
+  # Haiku 5.5's price is for prompts up to 100K tokens (CareerOS prompts are far smaller).
+  - id: claude-tier2
+    provider: anthropic
+    provider_model: claude-sonnet-5-5
+    tier: 2
+    capabilities: [reasoning, json, planning, review, long_context]
+    context_window: 1000000
+    effort_levels: [none, low, medium, high]
+    pricing: {input_per_mtok: 2.00, output_per_mtok: 10.00, simulated: false, verified_at: "2026-12-02"}
+    enabled: false
+
+  - id: claude-tier3
+    provider: anthropic
+    provider_model: claude-haiku-5-5
+    tier: 3
+    capabilities: [json, classification, extraction, review]
+    context_window: 1000000
+    effort_levels: [none, low, medium]
+    pricing: {input_per_mtok: 0.10, output_per_mtok: 0.50, simulated: false, verified_at: "2026-12-02"}
+    enabled: false

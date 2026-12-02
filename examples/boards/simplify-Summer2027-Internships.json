@@ -1,0 +1,73 @@
+[
+ {
+  "source": "Simplify",
+  "category": "Software",
+  "company_name": "Northwind (synthetic)",
+  "id": "s1",
+  "title": "Software Engineer Intern",
+  "active": true,
+  "terms": [
+   "Summer 2027"
+  ],
+  "date_posted": 1790000000,
+  "url": "https://example.com/s1",
+  "locations": [
+   "Toronto, ON"
+  ],
+  "is_visible": true,
+  "sponsorship": "Does Not Offer Sponsorship",
+  "degrees": [
+   "Bachelor's"
+  ]
+ },
+ {
+  "source": "Simplify",
+  "category": "AI/ML/Data",
+  "company_name": "Contoso (synthetic)",
+  "id": "s2",
+  "title": "ML Intern",
+  "active": true,
+  "terms": [
+   "Fall 2027"
+  ],
+  "url": "https://example.com/s2",
+  "locations": [
+   "Remote in USA"
+  ],
+  "is_visible": true,
+  "sponsorship": "U.S. Citizenship is Required"
+ },
+ {
+  "source": "Simplify",
+  "category": "Quant",
+  "company_name": "Fabrikam",
+  "id": "s3",
+  "title": "Quant Intern",
+  "active": true,
+  "locations": [
+   "New York, NY"
+  ]
+ },
+ {
+  "source": "Simplify",
+  "category": "Software",
+  "company_name": "Litware",
+  "id": "s4",
+  "title": "SWE Intern",
+  "active": false,
+  "locations": [
+   "Seattle, WA"
+  ]
+ },
+ {
+  "source": "Simplify",
+  "category": "Software",
+  "company_name": "Adatum",
+  "id": "s5",
+  "title": "SWE Intern",
+  "active": true,
+  "locations": [
+   "Berlin, Germany"
+  ]
+ }
+]

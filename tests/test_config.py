@@ -25,7 +25,10 @@ def test_example_config_loads_in_safe_mock_mode() -> None:
     assert cfg.storage.dataset_kind == "synthetic"
     assert {m.provider for m in cfg.enabled_models()} == {"mock"}
     assert {m.tier for m in cfg.models} == {1, 2, 3}
-    assert all(m.pricing.simulated for m in cfg.models)
+    # Real profiles (M10) are committed but never enabled here; every model that can
+    # run in the committed configuration is a simulator with simulated prices.
+    assert all(m.pricing.simulated for m in cfg.enabled_models())
+    assert all(not m.enabled for m in cfg.models if m.provider != "mock")
 
 
 def test_routing_and_eligibility_templates_validate() -> None:

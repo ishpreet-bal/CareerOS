@@ -140,7 +140,8 @@ def test_readiness_reports_everything_missing(cfg: AppConfig, tmp_path: Path,
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     checks = {c.name: c for c in readiness(cfg, tmp_path)}
     assert not checks["approval record"].ok and not checks["API key"].ok
-    assert not checks["model profiles"].ok and not checks["code locks"].ok
+    assert checks["model profiles"].ok  # verified Haiku/Sonnet profiles are committed
+    assert not checks["real mode configured"].ok  # but the committed config stays mock
     assert checks["kill switch"].ok
     (tmp_path / "KILL").write_text("")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-real")
@@ -152,7 +153,7 @@ def test_readiness_reports_everything_missing(cfg: AppConfig, tmp_path: Path,
 def test_real_cli(cfg: AppConfig) -> None:
     r = CliRunner()
     out = r.invoke(app, ["real", "check"]).output
-    assert "[ ] approval record" in out and "stays OFF" in out
+    assert "[ ] approval record" in out and "re-checks the approval" in out
     refused = r.invoke(app, ["real", "approve", "--model", "claude-tier3", "--cap", "5"])
     assert refused.exit_code == 2
     res = r.invoke(app, ["real", "approve", "--model", "claude-tier3", "--cap", "5", "--by", "me",

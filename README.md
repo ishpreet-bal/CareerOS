@@ -4,23 +4,24 @@ Local-first AI career intelligence and internship application agent.
 Design: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 **What is left for you to connect: [`docs/CONNECTING.md`](docs/CONNECTING.md).**
 
-**Current status: M0–M9 built and tested offline; M10 (real models) scaffolded, locked.**
+**Current status: M0–M10 built.** Real Claude calls are available only in real mode within a written approval (provider, models, monthly cap, expiry); the committed config is mock.
 
 | Milestone | What you get |
 |---|---|
 | M0–M3 + hardening C1–C8 | Config, storage, schema; provider-neutral model layer with mock adapters; adaptive routing and budgets; the Career Manager (playbooks, planning, review, retries, escalation, approvals); bounded concurrent execution with crash recovery, fencing, graceful shutdown, durable backups |
 | M4 | Seeded simulation harness over 100+ objectives, cost/quality report, routing-prior calibration, opt-in exploration (`careeros eval`) |
 | M5 | Profile import from YAML/Markdown into citable facts, writing samples, stylometric style profile (`careeros profile …`) |
-| M6 | Greenhouse / Lever / Ashby board clients (network **off** by default, ADR 0009), manual import, normalization, deterministic job analysis, eligibility rules that never guess (`careeros jobs …`) |
+| M6 | SimplifyJobs internship lists, Hacker News "Who is hiring", Greenhouse / Lever / Ashby boards (network **off** by default, ADR 0009), manual import, normalization, deterministic job analysis, eligibility rules that never guess (`careeros jobs …`) |
 | M7 | Explainable TF-IDF/rule matching, ranked shortlist, cached employer research (`careeros jobs match`, `careeros shortlist`, `careeros jobs research`) |
 | M8 | Tailored resume, cover letter and answers; every statement must cite your facts (truthfulness rules T1–T5); style distance; Markdown exports (`careeros apply prepare`) |
 | M9 | Application lifecycle and events, deadlines, outcome analytics, static HTML dashboard, encrypted snapshots (`careeros app …`, `careeros dashboard`, `careeros snapshot …`) |
-| M10 | Claude adapter, approval record, readiness check — **inactive** until you approve (`careeros real check`) |
+| M10 | Claude (Haiku/Sonnet) via the official SDK, approval record, kill switch, real-money ledger, per-call checks (`careeros real check`) |
 
 ## Safety defaults
 
-- **Simulated models only.** Real model calls are blocked by four independent locks until
-  the M10 approval (provider, models, budget cap, expiry) — see `docs/CONNECTING.md`.
+- **Simulated by default.** Real model calls need real mode in your local config plus a
+  written approval (provider, models, cap, expiry), re-checked on every call with a kill
+  switch and a hard monthly cap — see `docs/CONNECTING.md`.
 - **No network by default.** The only network client (public job boards) is off until you
   enable it and allow its hosts.
 - **No personal data in git.** Data lives outside the repository
@@ -76,14 +77,14 @@ Runs `ruff check`, `ruff format --check`, `mypy --strict` and `pytest`. GitHub A
 
 ```
 config/            YAML: execution, storage, budgets, limits, discovery, eligibility, models,
-                   routing; playbooks/; models.real.example.yaml (M10 template, not loaded)
+                   routing; playbooks/; models.real.example.yaml (template)
 examples/          synthetic profile + saved job-board responses (for demos and tests)
 src/careeros/
   core/            config loader, SQLite wrapper, migrations/, backup
   storage/         data-dir guard, PersonalDataStore / BlobStore + local backends
   domain/          pydantic models and repositories
   llm/             provider-neutral interface, offline adapters, safety gate, gateway;
-                   real/ = M10 scaffold (inactive)
+                   real/ = Claude adapter + approval (M10)
   routing/ cost/ cache/ orchestration/ manager/ quality/   the Career Manager stack
   workers/         worker contracts and generic workers
   profile/         profile import, validation, stylometrics            (M5)

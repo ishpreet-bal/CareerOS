@@ -16,7 +16,7 @@ models:
     capabilities: [reasoning, long_context, json, planning, review]
     context_window: 1000000
     effort_levels: [low, medium, high, max]
-    pricing: {input_per_mtok: 4.00, output_per_mtok: 20.00, simulated: false, verified_at: null}
+    pricing: {input_per_mtok: 4.00, output_per_mtok: 20.00, simulated: false, verified_at: null}  # verify before use
     enabled: false
 
   - id: claude-tier2

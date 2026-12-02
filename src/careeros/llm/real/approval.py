@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -21,8 +22,9 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from careeros.core.config import AppConfig
+from careeros.core.config import AppConfig, ModelProfile
 from careeros.core.errors import CareerOSError
+from careeros.llm.contracts import RealExecutionBlockedError
 from careeros.llm.real.anthropic_adapter import API_KEY_ENV
 
 APPROVAL_FILE = Path("approvals") / "real-execution.yaml"
@@ -91,6 +93,32 @@ def write_approval(
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(yaml.safe_dump(rec.model_dump(mode="json"), sort_keys=False))
     return rec
+
+
+def approval_guard(cfg: AppConfig, data_dir: Path) -> Callable[[ModelProfile], None]:
+    """The per-call approval check for the safety gate (re-reads the record each call, so
+    revoking it, letting it expire or creating the KILL file takes effect immediately)."""
+
+    def check(profile: ModelProfile) -> None:
+        if (data_dir / KILL_FILE).exists():
+            raise RealExecutionBlockedError(f"Kill switch {data_dir / KILL_FILE} is set.")
+        try:
+            appr = load_approval(data_dir)
+        except ApprovalError as exc:
+            raise RealExecutionBlockedError(str(exc)) from exc
+        if appr is None:
+            raise RealExecutionBlockedError("No real-execution approval record.")
+        if appr.expired():
+            raise RealExecutionBlockedError(f"The approval expired {appr.expires_at:%Y-%m-%d}.")
+        if appr.provider != profile.provider or profile.id not in appr.models:
+            raise RealExecutionBlockedError(f"The approval does not cover {profile.id!r}.")
+        if cfg.budgets.real_monthly_usd > appr.monthly_cap_usd + 1e-9:
+            raise RealExecutionBlockedError(
+                f"budgets.real_monthly_usd ${cfg.budgets.real_monthly_usd:.2f} exceeds the "
+                f"approved cap ${appr.monthly_cap_usd:.2f}."
+            )
+
+    return check
 
 
 @dataclass(frozen=True)
@@ -169,20 +197,17 @@ def readiness(cfg: AppConfig, data_dir: Path, provider: str = "anthropic") -> li
     out.append(
         Check(
             "network",
-            False,
-            f"allow {PROVIDER_HOSTS.get(provider, '?')} in the environment's network "
-            "policy (cannot be verified from here)",
+            True,
+            f"{PROVIDER_HOSTS.get(provider, '?')} must be reachable from where CareerOS runs",
         )
     )
-    locked = cfg.execution.mode != "real"
+    real = cfg.execution.mode == "real"
     out.append(
         Check(
-            "code locks",
-            False,
-            "closed (as designed): real mode, real providers and real budgets are "
-            "rejected until the M10 change in docs/CONNECTING.md"
-            if locked
-            else "open",
+            "real mode configured",
+            real,
+            f"mode={cfg.execution.mode}, real_models={list(cfg.execution.real_models)}, "
+            f"real_monthly_usd=${cfg.budgets.real_monthly_usd:.2f}",
         )
     )
     return out

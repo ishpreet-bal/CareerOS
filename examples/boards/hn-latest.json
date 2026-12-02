@@ -1,0 +1,19 @@
+{
+ "id": 1,
+ "children": [
+  {
+   "id": 101,
+   "created_at": "2026-12-01T00:00:00Z",
+   "text": "Tailspin (synthetic) | Software Engineering Intern | Toronto, ON | ONSITE<p>We build Python and Go services. Summer 2027."
+  },
+  {
+   "id": 102,
+   "created_at": "2026-12-01T00:00:00Z",
+   "text": "Proseware | Senior Backend Engineer | REMOTE (US)<p>Rust."
+  },
+  {
+   "id": 103,
+   "text": "just a reply without pipes"
+  }
+ ]
+}

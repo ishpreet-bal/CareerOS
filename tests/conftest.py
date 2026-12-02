@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import shutil
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -9,13 +11,16 @@ from careeros.context import AppContext, open_context
 from careeros.core.config import AppConfig, load_config
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-CONFIG_DIR = REPO_ROOT / "config"
+#: Tests use the COMMITTED configuration only: a copy of config/ without the developer's
+#: local, gitignored careeros.yaml (which may point at a personal database).
+CONFIG_DIR = Path(tempfile.mkdtemp(prefix="careeros-test-config-")) / "config"
+shutil.copytree(REPO_ROOT / "config", CONFIG_DIR, ignore=shutil.ignore_patterns("careeros.yaml"))
 
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CAREEROS_CONFIG_DIR", str(CONFIG_DIR))
     for var in (
-        "CAREEROS_CONFIG_DIR",
         "CAREEROS_DATA_DIR",
         "CAREEROS_DATASET_KIND",
         "CAREEROS_EXECUTION_MODE",

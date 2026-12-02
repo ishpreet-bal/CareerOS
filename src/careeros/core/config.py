@@ -37,6 +37,9 @@ ENV_EXECUTION_MODE = "CAREEROS_EXECUTION_MODE"
 
 #: Providers that never contact a network service or cost money.
 OFFLINE_PROVIDERS = frozenset({"mock", "scripted"})
+#: Real providers with an adapter (M10). Usable only in ``mode: real`` with a valid
+#: approval record (see ``llm/real/approval.py`` and docs/CONNECTING.md).
+REAL_PROVIDERS = frozenset({"anthropic"})
 
 
 class _Strict(BaseModel):
@@ -46,19 +49,30 @@ class _Strict(BaseModel):
 class ExecutionConfig(_Strict):
     mode: ExecutionMode = "mock"
     allow_real_models: bool = False
+    #: Model profile ids used in ``mode: real`` (M10). In real mode ONLY these run; no
+    #: simulator is ever mixed in. Each must be covered by the approval record.
+    real_models: tuple[str, ...] = ()
     #: Upper bound on concurrently executing tasks (worker threads) per run.
     max_concurrency: int = Field(default=3, ge=1, le=16)
 
     @model_validator(mode="after")
-    def _no_real_execution(self) -> ExecutionConfig:
-        if self.mode == "real" or self.allow_real_models:
-            raise ValueError(
-                "Real model execution is not available: it requires explicit approval "
-                "and the M10 safety gate. Use mode 'mock'."
-            )
+    def _real_execution_is_explicit(self) -> ExecutionConfig:
+        """Real execution needs every switch set on purpose: ``mode: real``,
+        ``allow_real_models: true`` and a non-empty ``real_models``. The approval record,
+        kill switch and spending cap are then checked on every call (``llm/safety.py``)."""
         if self.mode == "manual":
             raise ValueError(
                 "The manual AI bridge is an optional future capability and is not implemented."
+            )
+        if self.mode == "real" and not (self.allow_real_models and self.real_models):
+            raise ValueError(
+                "mode 'real' needs allow_real_models: true and real_models listing the "
+                "approved model profiles (docs/CONNECTING.md)."
+            )
+        if self.mode != "real" and (self.allow_real_models or self.real_models):
+            raise ValueError(
+                "allow_real_models / real_models only apply with mode 'real'; use mode "
+                "'mock' with both unset."
             )
         return self
 
@@ -81,13 +95,6 @@ class BudgetConfig(_Strict):
     #: Input-token estimates are multiplied by this when reserving, to cover tokenizer
     #: differences (estimates are ~4 chars/token; real tokenizers vary).
     input_token_margin: float = Field(default=1.10, ge=1.0, le=3.0)
-
-    @field_validator("real_monthly_usd")
-    @classmethod
-    def _real_budget_zero(cls, v: float) -> float:
-        if v != 0.0:
-            raise ValueError("real_monthly_usd must be 0.0 until real spending is approved.")
-        return v
 
 
 class ResearchLimits(_Strict):
@@ -386,14 +393,20 @@ JOB_BOARD_HOSTS: dict[str, str] = {
     "greenhouse": "boards-api.greenhouse.io",
     "lever": "api.lever.co",
     "ashby": "api.ashbyhq.com",
+    # Aggregated internship lists published as open data on GitHub (SimplifyJobs).
+    "simplify": "raw.githubusercontent.com",
+    # Hacker News "Ask HN: Who is hiring?" threads via the public Algolia HN API.
+    "hn": "hn.algolia.com",
 }
 
 
 class BoardConfig(_Strict):
     """One public job board to poll (an employer's own ATS board)."""
 
-    kind: Literal["greenhouse", "lever", "ashby"]
-    #: Board token / site name / job-board name as it appears in the board's public URL.
+    kind: Literal["greenhouse", "lever", "ashby", "simplify", "hn"]
+    #: Board token / site name / job-board name as it appears in the board's public URL;
+    #: for ``simplify`` the list's repository (e.g. Summer2027-Internships); for ``hn``
+    #: ``latest`` (the newest monthly thread).
     slug: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,79}$")
     company: str = Field(min_length=1)
     enabled: bool = True
@@ -410,6 +423,11 @@ class DiscoveryConfig(_Strict):
     timeout_seconds: float = Field(default=20.0, gt=0, le=120)
     #: Only postings whose title or employment type looks like an internship / co-op.
     internships_only: bool = True
+    #: Aggregated lists (simplify): keep only these categories (empty = all) ...
+    aggregate_categories: tuple[str, ...] = ("Software", "AI/ML/Data", "Hardware", "Product")
+    #: ... and only postings located in these countries or remote (empty = all; default:
+    #: eligibility.target_countries).
+    aggregate_countries: tuple[str, ...] | None = None
     boards: tuple[BoardConfig, ...] = ()
 
 
@@ -462,7 +480,31 @@ class AppConfig(_Strict):
             raise ValueError(f"Duplicate model ids: {sorted(dupes)}")
         return self
 
+    @model_validator(mode="after")
+    def _real_mode_consistent(self) -> AppConfig:
+        if self.execution.mode != "real":
+            if self.budgets.real_monthly_usd != 0.0:
+                raise ValueError("real_monthly_usd must be 0.0 unless execution.mode is 'real'.")
+            return self
+        if self.budgets.real_monthly_usd <= 0:
+            raise ValueError("mode 'real' needs budgets.real_monthly_usd > 0 (your cap).")
+        by_id = {m.id: m for m in self.models}
+        for mid in self.execution.real_models:
+            m = by_id.get(mid)
+            if m is None:
+                raise ValueError(f"real_models: no model profile {mid!r} in models.yaml")
+            if m.provider not in REAL_PROVIDERS or not m.provider_model:
+                raise ValueError(f"real_models: {mid!r} is not a real provider profile")
+            if m.pricing.simulated or not m.pricing.verified_at:
+                raise ValueError(f"real_models: {mid!r} needs verified, non-simulated pricing")
+        return self
+
     def enabled_models(self) -> tuple[ModelProfile, ...]:
+        """The models the router may use. In real mode exactly ``execution.real_models``
+        (never a simulator); otherwise the enabled offline profiles."""
+        if self.execution.mode == "real":
+            wanted = set(self.execution.real_models)
+            return tuple(m for m in self.models if m.id in wanted)
         return tuple(m for m in self.models if m.enabled)
 
 

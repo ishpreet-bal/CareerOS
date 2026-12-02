@@ -53,3 +53,30 @@ network access** (links above) — this ADR is not legal advice, and terms chang
   change plus a network-policy change that only you can make.
 * If a provider changes its response shape, the parser raises `SourceError` for that board
   and the others continue.
+
+## Addendum (2026-12-02): aggregated lists, Hacker News, LinkedIn / Indeed / Built In
+
+The owner asked for every source, including LinkedIn, Indeed and Built In.
+
+**Added**
+* **SimplifyJobs internship lists** (`kind: simplify`), open data on GitHub
+  (`raw.githubusercontent.com/SimplifyJobs/<repo>/dev/.github/scripts/listings.json`).
+  One request returns ~18k listings (≈4k active CA/US internships in our categories),
+  gathered from company career sites, Workday, iCIMS, Greenhouse and job sites. Each
+  listing has title, company, locations, terms, degrees and a sponsorship flag but no
+  description; the flags are turned into labelled text ("Listing data from SimplifyJobs:
+  ...") so eligibility rules can read them. Only the `SimplifyJobs/` path is allowed.
+* **Hacker News "Ask HN: Who is hiring?"** (`kind: hn`) through the public Algolia HN API
+  (`hn.algolia.com`): find the newest thread, read its top-level comments.
+* Hosts allowed in the "CareerOS" cloud environment: `boards-api.greenhouse.io`,
+  `api.lever.co`, `api.ashbyhq.com`, `hn.algolia.com` (GitHub raw content was already
+  reachable).
+
+**Not added: automated LinkedIn, Indeed and Built In scraping.** Their terms of service
+prohibit automated collection, their robots.txt files disallow it, and Indeed and
+LinkedIn block it with bot detection that would have to be evaded. Doing it anyway would
+put your own accounts and IP at risk for little gain: much of what they list is already
+in the SimplifyJobs data or on the employers' own Greenhouse/Lever/Ashby/Workday boards.
+For a posting you find there, `careeros jobs add --company ... --title ... --file
+posting.txt --url ...` imports it in seconds. If a site offers an official feed or API
+later (or you get partner API access), it can be added like the sources above.

@@ -23,8 +23,8 @@ def check(provider: str = "anthropic", config_dir: ConfigDirOpt = None) -> None:
     for c in readiness(cfg, resolve_data_dir(cfg.storage), provider):
         typer.echo(f"[{'x' if c.ok else ' '}] {c.name}: {c.detail}")
     typer.echo(
-        "Real execution stays OFF until every box is checked AND the M10 change in "
-        "docs/CONNECTING.md is made."
+        "Real model calls run only when every box is checked; each call re-checks the "
+        "approval, the kill switch and the cap."
     )
 
 

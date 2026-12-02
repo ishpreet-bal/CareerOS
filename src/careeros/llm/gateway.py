@@ -38,7 +38,7 @@ from careeros.llm.contracts import (
     ModelResponse,
 )
 from careeros.llm.registry import AdapterRegistry
-from careeros.llm.safety import check_call_allowed
+from careeros.llm.safety import ApprovalCheck, check_call_allowed
 from careeros.llm.tokens import estimate_tokens
 from careeros.orchestration.fencing import Fence, check_fence, fence_valid
 
@@ -133,11 +133,13 @@ class ModelGateway:
         budgets: BudgetManager,
         cache: CacheStore,
         clock: Callable[[], datetime] = utc_now,
+        approval_check: ApprovalCheck | None = None,
     ) -> None:
         self.clock = clock
         self.config = config
         self.db = db
         self.registry = registry
+        self.approval_check = approval_check
         self.budgets = budgets
         self.cache = cache
         self._profiles = {m.id: m for m in config.models}
@@ -208,7 +210,7 @@ class ModelGateway:
     def call(self, model_id: str, request: ModelRequest, ctx: CallContext) -> CallOutcome:
         profile = self.profile(model_id)
         adapter = self.registry.for_profile(profile)
-        check_call_allowed(self.config, profile, adapter)
+        check_call_allowed(self.config, profile, adapter, self.approval_check)
         mode = getattr(adapter, "mode_label", "mock")
         key = cache_key(profile.id, request)
         rhash = request_hash(request)
@@ -622,7 +624,7 @@ class ModelGateway:
             0,
             est.cost_usd if est else 0.0,
             0.0,
-            1,  # every M2/M3 cost is simulated
+            int(profile.pricing.simulated),  # real (M10) calls are real money
             0,
             status,
             None,

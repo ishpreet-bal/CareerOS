@@ -12,6 +12,12 @@ can take. Each is independent; do them in any order. `careeros real check` and
 | 3 | Live job boards | a list of employers, a network-policy change | automatic discovery |
 | 4 | Real AI models (M10) | provider, models, monthly cap, expiry, API key | real drafts instead of simulated ones |
 
+**Status (2026-12-02):** step 1 is done except the answers only you can give (work
+authorization, graduation date, available terms); step 3 is done (SimplifyJobs, Hacker
+News and 30 employer boards, network allowed in the "CareerOS" cloud environment); step 2 is yours,
+and step 4 needs only your API key. The profile lives at `~/careeros-private/profile.yaml` (outside git) -
+keep your own copy, because a cloud container is temporary.
+
 Nothing here is required for the others: with only step 1 you can already add postings by
 hand (`careeros jobs add`) and produce truthful, template-based packages
 (`careeros apply prepare <job> --deterministic`) at $0.
@@ -94,45 +100,33 @@ Without step 3 you can still save a board's JSON by hand and import it:
 `careeros jobs discover --from-dir <folder> --board greenhouse:<token>:<Name>`.
 LinkedIn and Indeed are never scraped; paste such postings with `careeros jobs add`.
 
-## 4. Real AI models (M10 — only with your written approval)
+## 4. Real AI models (M10 — approved 2026-12-02)
 
-Today every model call is simulated and four independent locks make real calls
-impossible. The adapter for Claude is already written and tested
-(`src/careeros/llm/real/anthropic_adapter.py`, official SDK, SDK retries disabled so every
-retry is budgeted). To go live:
+**Approved:** Anthropic, Claude Haiku 5.5 (`claude-tier3`) and Sonnet 5.5 (`claude-tier2`),
+**$5/month hard cap**, expires 2027-01-01 (renew with `careeros real approve ...`). Opus is
+not approved, so the two Opus-only task types (novel-objective planning and the critical
+strategic review in the demo playbook) stop and ask you instead of running.
 
-1. **Decide and record the approval** (provider, models, monthly cap, expiry ≤ 90 days):
-   ```bash
-   careeros real approve --model claude-tier3 --model claude-tier2 --cap 5 --days 30 \
-     --by "<you>" --i-understand-this-costs-money
-   ```
-   The record goes to `<data dir>/approvals/real-execution.yaml`. A file named `KILL` in
-   the data directory blocks real calls at any time.
-2. **API key**: create one in the Anthropic Console. In a cloud session, add it as an
-   environment secret for host `api.anthropic.com` (never paste it into chat or a file in
-   the repository); on your computer, export `ANTHROPIC_API_KEY`.
-3. **Network**: allow `api.anthropic.com` in the environment's network policy.
-4. **SDK**: `pip install -e ".[anthropic]"`.
-5. **Model profiles**: copy the entries from `config/models.real.example.yaml` into
-   `config/models.yaml`, re-check prices on the provider's pricing page and set
-   `verified_at`; set `enabled: true` only for approved models. In
-   `config/careeros.yaml` set `budgets.real_monthly_usd` ≤ your cap.
-6. **Open the code locks (the M10 change).** This is a reviewed code change, deliberately
-   not done yet. It touches exactly:
-   * `core/config.py` — `ExecutionConfig._no_real_execution`, `BudgetConfig._real_budget_zero`,
-     `ModelProfile._offline_only`: accept `mode: real` / a real budget / enabled real
-     profiles only when a valid, unexpired approval record covers them;
-   * `llm/registry.py` — `AdapterRegistry.register`: accept `AnthropicAdapter` under the same
-     condition, and hold one adapter per provider alongside the mock;
-   * `llm/safety.py` — `check_call_allowed`: per call, re-check the approval (provider,
-     model listed, not expired), the kill switch and the monthly cap against recorded spend;
-   * `manager/manager.py` — construct the registry with the real adapter when approved;
-   * tests in `tests/test_no_real_execution.py` updated to assert the new, approval-bound
-     behaviour (still blocked without a record, with an expired one, with `KILL`, above cap).
-   Ask for it with the provider, models, cap and expiry you approved, and it can be made
-   and tested in one session.
-7. Verify: `careeros real check` shows every box ticked; start with
-   `careeros apply prepare <job>` on one job and `careeros report <objective>`.
+How it is enforced, on **every** call (`llm/safety.py`, `llm/real/approval.py`):
+`execution.mode: real` + `allow_real_models` + the model listed in `real_models`; a valid,
+unexpired approval record naming the model; no `KILL` file in the data directory;
+`budgets.real_monthly_usd` ≤ the approved cap; and a reservation against a separate
+**real** monthly ledger before the call is made. In real mode no simulator is used, so an
+output is never silently fake. The committed config stays `mock`; only your local,
+gitignored `config/careeros.yaml` switches to real.
+
+**Your one remaining step — the API key.** Anthropic keys cannot be stored as network
+secrets, so it goes in an environment variable:
+1. Create a key in the Anthropic Console (consider a workspace spend limit of $5 too).
+2. Cloud: open the environment menu in the session title bar → the **CareerOS**
+   environment → Edit → environment variables → add `ANTHROPIC_API_KEY`. Note that anyone
+   and any command using that environment can read environment variables. Start a new
+   session to pick it up. On your own computer: `export ANTHROPIC_API_KEY=...`.
+3. `careeros real check` → every box ticked. Then e.g. `careeros apply prepare <job>`.
+
+Emergency stop: `touch <data dir>/KILL` (blocks the next call). Back to simulated: set
+`execution.mode: mock`, remove `allow_real_models`/`real_models` and set
+`real_monthly_usd: 0.0` in `config/careeros.yaml`.
 
 ## Not built (optional, by design)
 

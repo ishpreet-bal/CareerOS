@@ -154,14 +154,41 @@ class CareerManager:
             pdir = (ctx.config.config_dir / "playbooks") if ctx.config.config_dir else None
             playbooks = PlaybookLibrary.load(pdir, self.workers) if pdir else PlaybookLibrary([])
         self.playbooks = playbooks
+        real = ctx.config.execution.mode == "real"
+        approval_check = None
+        if real:
+            # M10: real calls only within a valid approval (checked now, and per call).
+            from careeros.llm.real.approval import approval_guard
+
+            approval_check = approval_guard(ctx.config, ctx.data_dir)
+            for profile in ctx.config.enabled_models():
+                approval_check(profile)
+            if adapter is None:
+                import os
+
+                from careeros.llm.real.anthropic_adapter import API_KEY_ENV, AnthropicAdapter
+
+                if not os.environ.get(API_KEY_ENV):
+                    raise CareerOSError(
+                        f"Real mode is configured but ${API_KEY_ENV} is not set. Add it as an "
+                        "environment variable (docs/CONNECTING.md), or set execution.mode: "
+                        "mock in config/careeros.yaml to keep using simulated models."
+                    )
+                adapter = AnthropicAdapter()
         self.adapter: ModelAdapter = adapter or MockAdapter()
         registry = AdapterRegistry()
-        registry.register(self.adapter)
+        registry.register(self.adapter, allow_real=real)
         self.budgets = BudgetManager(ctx.db, ctx.config)
         self.stats = RoutingStatsRepository(ctx.db)
         self.router = Router(ctx.config, self.stats)
         self.gateway = ModelGateway(
-            ctx.config, ctx.db, registry, self.budgets, CacheStore(ctx.db), clock=clock
+            ctx.config,
+            ctx.db,
+            registry,
+            self.budgets,
+            CacheStore(ctx.db),
+            clock=clock,
+            approval_check=approval_check,
         )
         self.fault_hook = fault_hook
         self.clock = clock

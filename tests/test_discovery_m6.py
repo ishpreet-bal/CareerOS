@@ -33,6 +33,7 @@ from careeros.discovery.sources import (
     make_fetcher,
     parse_ashby,
     parse_greenhouse,
+    parse_hn,
     parse_lever,
 )
 from careeros.domain.models import (
@@ -322,3 +323,59 @@ def test_jobs_cli(seeded: AppContext) -> None:
     assert "graduation_window: 2027-05..2028-06" in out
     res = r.invoke(app, ["jobs", "add", "--company", "X", "--title", "Intern", "--text", " "])
     assert res.exit_code == 1
+
+
+# ====================================================================== aggregators
+def test_simplify_parser_filters_and_labels() -> None:
+    from careeros.discovery.sources import parse_simplify
+
+    data = _load("simplify-Summer2027-Internships.json")
+    posts = parse_simplify(data, "SimplifyJobs", categories=("Software", "AI/ML/Data"),
+                           countries=("CA", "US"))  # fmt: skip
+    assert [p.external_id for p in posts] == ["s1", "s2"]  # inactive, Quant, Berlin dropped
+    s1, s2 = posts
+    assert s1.company == "Northwind (synthetic)" and s1.extra_countries == ["CA"]
+    assert "does not offer visa sponsorship" in s1.description
+    assert s1.description.startswith("Listing data from SimplifyJobs")
+    assert s2.workplace == "Remote" and "Must be a U.S. citizen" in s2.description
+    a = an.analyze(s1.title, s1.description)
+    assert a.work_auth_requirements["sponsorship"] == "not_available"
+    assert an.work_auth_requirements(s2.description)["citizenship_required"]
+
+
+def test_hn_parser() -> None:
+    posts = parse_hn(_load("hn-latest.json"), "Hacker News")
+    assert [p.external_id for p in posts] == ["101", "102"]
+    assert posts[0].company == "Tailspin (synthetic)"
+    assert posts[0].title == "Software Engineering Intern" and posts[0].location == "Toronto, ON"
+    assert posts[0].url == "https://news.ycombinator.com/item?id=101"
+    assert posts[1].workplace == "Remote"
+
+
+def test_aggregators_through_the_pipeline(seeded: AppContext) -> None:
+    boards = (
+        BoardConfig(kind="simplify", slug="Summer2027-Internships", company="SimplifyJobs"),
+        BoardConfig(kind="hn", slug="latest", company="Hacker News"),
+    )
+    s = discover(seeded, DirectoryFetcher(BOARDS), boards)
+    assert [(b.kept, b.new) for b in s.boards] == [(2, 2), (1, 1)]  # HN: interns only
+    kinds = {r["kind"] for r in seeded.db.query("SELECT kind FROM job_sources")}
+    assert kinds == {"simplify", "hn"}
+
+
+def test_http_fetcher_hn_two_steps_and_host_rules() -> None:
+    seen: list[str] = []
+
+    def opener(req: Any, timeout: float) -> _Resp:
+        seen.append(req.full_url)
+        if "search_by_date" in req.full_url:
+            return _Resp({"hits": [{"objectID": "7", "title": "Ask HN: Who is hiring? (Dec)",
+                                    "created_at_i": 2}]})  # fmt: skip
+        return _Resp(_load("hn-latest.json"))
+
+    f = HttpFetcher(DiscoveryConfig(allow_network=True, requests_per_minute=60), opener=opener,
+                    sleep=lambda s: None)  # fmt: skip
+    payload = f.get_json(BoardConfig(kind="hn", slug="latest", company="HN"))
+    assert payload["children"] and seen[1] == "https://hn.algolia.com/api/v1/items/7"
+    url = board_url(BoardConfig(kind="simplify", slug="Summer2027-Internships", company="S"))
+    assert url.startswith("https://raw.githubusercontent.com/SimplifyJobs/")

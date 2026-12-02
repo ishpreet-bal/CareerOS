@@ -23,6 +23,7 @@ Design notes:
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any, ClassVar
 
@@ -93,6 +94,7 @@ class AnthropicAdapter:
                 getattr(b, "text", "") for b in msg.content if getattr(b, "type", "") == "text"
             )
         )
+        text = extract_json_object(text)
         finish = {"end_turn": "stop", "max_tokens": "length", "refusal": "refusal"}.get(
             str(stop), str(stop)
         )
@@ -104,6 +106,23 @@ class AnthropicAdapter:
             finish_reason=finish,
             provider_request_id=getattr(msg, "id", None),
         )
+
+
+_FENCE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.S)
+
+
+def extract_json_object(text: str) -> str:
+    """CareerOS asks for one JSON object. Real models sometimes wrap it in a ```json
+    fence or add a sentence around it: return the outermost {...} when the text is not
+    already bare JSON (the gateway still validates it; nothing is repaired or invented)."""
+    t = text.strip()
+    m = _FENCE.match(t)
+    if m:
+        t = m.group(1).strip()
+    if t.startswith("{") and t.endswith("}"):
+        return t
+    start, end = t.find("{"), t.rfind("}")
+    return t[start : end + 1] if 0 <= start < end else text
 
 
 def _map_error(exc: Exception, latency_ms: int) -> ModelError:

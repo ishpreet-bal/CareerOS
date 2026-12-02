@@ -15,6 +15,7 @@ Nothing here authenticates, posts applications or scrapes HTML pages.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import urllib.request
@@ -26,7 +27,7 @@ from urllib.parse import quote, urlparse
 
 from careeros.core.config import JOB_BOARD_HOSTS, BoardConfig, DiscoveryConfig
 from careeros.core.errors import CareerOSError
-from careeros.discovery.normalize import RawPosting, html_to_text
+from careeros.discovery.normalize import RawPosting, countries_from_location, html_to_text
 
 USER_AGENT = "CareerOS/0.1 (personal job search tool; low-volume polling)"
 
@@ -46,7 +47,21 @@ def board_url(board: BoardConfig) -> str:
         return f"https://{JOB_BOARD_HOSTS['greenhouse']}/v1/boards/{slug}/jobs?content=true"
     if board.kind == "lever":
         return f"https://{JOB_BOARD_HOSTS['lever']}/v0/postings/{slug}?mode=json"
+    if board.kind == "simplify":
+        return (
+            f"https://{JOB_BOARD_HOSTS['simplify']}/SimplifyJobs/{slug}/dev/.github/scripts/"
+            "listings.json"
+        )
+    if board.kind == "hn":
+        return (
+            f"https://{JOB_BOARD_HOSTS['hn']}/api/v1/search_by_date?"
+            "tags=story,author_whoishiring&query=who%20is%20hiring&hitsPerPage=5"
+        )
     return f"https://{JOB_BOARD_HOSTS['ashby']}/posting-api/job-board/{slug}"
+
+
+def hn_thread_url(story_id: int) -> str:
+    return f"https://{JOB_BOARD_HOSTS['hn']}/api/v1/items/{int(story_id)}"
 
 
 # ================================================================== parsers
@@ -157,10 +172,116 @@ def parse_ashby(payload: Any, company: str) -> list[RawPosting]:
     return out
 
 
+_SPONSORSHIP_TEXT = {
+    "Offers Sponsorship": "Visa sponsorship is available.",
+    "Does Not Offer Sponsorship": "This role does not offer visa sponsorship.",
+    "U.S. Citizenship is Required": "Must be a U.S. citizen.",
+}
+
+
+def parse_simplify(
+    payload: Any,
+    company: str,
+    *,
+    categories: tuple[str, ...] = (),
+    countries: tuple[str, ...] = (),
+) -> list[RawPosting]:
+    """SimplifyJobs' open internship list (``listings.json``). Only active, visible
+    postings in the wanted categories and countries (or remote). The list has no job
+    descriptions: the description is the list's own metadata, labelled as such."""
+    del company  # an aggregator: each posting names its employer
+    if not isinstance(payload, list):
+        raise SourceError("simplify: listings.json is not a list")
+    wanted_cat = {c.lower() for c in categories}
+    wanted = set(countries)
+    out = []
+    for x in payload:
+        if not isinstance(x, dict) or not x.get("active") or x.get("is_visible") is False:
+            continue
+        if not x.get("id") or not x.get("title") or not x.get("company_name"):
+            continue
+        category = str(x.get("category") or "")
+        if wanted_cat and category.lower() not in wanted_cat:
+            continue
+        locations = [str(loc) for loc in x.get("locations") or []]
+        remote = any("remote" in loc.lower() for loc in locations)
+        found = {c for loc in locations for c in countries_from_location(loc)}
+        if wanted and not (found & wanted) and not remote:
+            continue
+        terms = [t for t in x.get("terms") or [] if t and t != "N/A"]
+        parts = [f"Listing data from SimplifyJobs: {category} internship."]
+        if terms:
+            parts.append("Terms: " + ", ".join(terms) + ".")
+        if x.get("degrees"):
+            parts.append("Degrees: " + ", ".join(map(str, x["degrees"])) + ".")
+        sponsorship = _SPONSORSHIP_TEXT.get(str(x.get("sponsorship")))
+        if sponsorship:
+            parts.append(sponsorship)
+        out.append(
+            RawPosting(
+                source="simplify",
+                external_id=str(x["id"]),
+                title=str(x["title"]).strip(),
+                company=str(x["company_name"]).strip(),
+                url=x.get("url"),
+                location="; ".join(locations) or None,
+                description=" ".join(parts),
+                employment_type="Intern",
+                posted_at=_iso_from_ms(int(x["date_posted"]) * 1000)
+                if isinstance(x.get("date_posted"), int)
+                else None,
+                workplace="Remote" if remote else None,
+                extra_countries=sorted(found),
+            )
+        )
+    return out
+
+
+_HN_ROLE = re.compile(r"intern|co-?op|engineer|developer|scientist|researcher", re.I)
+
+
+def parse_hn(payload: Any, company: str) -> list[RawPosting]:
+    """Top-level comments of one "Ask HN: Who is hiring?" thread. By convention the
+    first line is ``Company | Role | Location | ...``."""
+    del company
+    if not isinstance(payload, dict) or not isinstance(payload.get("children"), list):
+        raise SourceError("hn: thread has no comments")
+    out = []
+    for c in payload["children"]:
+        if not isinstance(c, dict) or not c.get("text") or not c.get("id"):
+            continue
+        text = html_to_text(c["text"])
+        first = text.split("\n", 1)[0]
+        cells = [p.strip() for p in first.split("|") if p.strip()]
+        if len(cells) < 2:
+            continue
+        role = next((p for p in cells[1:] if _HN_ROLE.search(p)), cells[1])
+        location = next(
+            (p for p in cells[1:] if p is not role and countries_from_location(p)), None
+        )
+        remote = any(re.search(r"\bremote\b", p, re.I) for p in cells)
+        out.append(
+            RawPosting(
+                source="hn",
+                external_id=str(c["id"]),
+                title=role[:160],
+                company=cells[0][:120],
+                url=f"https://news.ycombinator.com/item?id={int(c['id'])}",
+                location=location,
+                description=text,
+                posted_at=c.get("created_at"),
+                workplace="Remote" if remote else None,
+            )
+        )
+    return out
+
+
 PARSERS: dict[str, Callable[[Any, str], list[RawPosting]]] = {
     "greenhouse": parse_greenhouse,
     "lever": parse_lever,
     "ashby": parse_ashby,
+    "simplify": parse_simplify,
+    "hn": parse_hn,
 }
 
 
@@ -225,10 +346,22 @@ class HttpFetcher:
             self._last[host] = self._now()
 
     def get_json(self, board: BoardConfig) -> Any:
-        url = board_url(board)
-        host = urlparse(url).hostname or ""
-        if host not in JOB_BOARD_HOSTS.values():
-            raise SourceError(f"host {host!r} is not an approved job-board host")
+        payload = self._get(board, board_url(board))
+        if board.kind != "hn":
+            return payload
+        hits = [h for h in (payload or {}).get("hits", []) if "hiring" in str(h.get("title"))]
+        if not hits:
+            raise SourceError("hn: no 'Who is hiring?' thread found")
+        newest = max(hits, key=lambda h: int(h.get("created_at_i") or 0))
+        return self._get(board, hn_thread_url(int(newest["objectID"])))
+
+    def _get(self, board: BoardConfig, url: str) -> Any:
+        parsed = urlparse(url)
+        host = parsed.hostname or ""
+        if host != JOB_BOARD_HOSTS[board.kind]:
+            raise SourceError(f"host {host!r} is not the approved host for {board.kind}")
+        if board.kind == "simplify" and not parsed.path.startswith("/SimplifyJobs/"):
+            raise SourceError("simplify: only SimplifyJobs repositories may be read")
         self._throttle(host)
         req = urllib.request.Request(  # noqa: S310 - https URL to an allowlisted host
             url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}

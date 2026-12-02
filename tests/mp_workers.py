@@ -13,7 +13,11 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, ClassVar
 
-CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
+# The committed configuration only (never a developer's local careeros.yaml): spawned
+# processes inherit CAREEROS_CONFIG_DIR from the test process (see tests/conftest.py).
+CONFIG_DIR = Path(
+    os.environ.get("CAREEROS_CONFIG_DIR") or Path(__file__).resolve().parents[1] / "config"
+)
 
 
 def _ctx(data_dir: str, limits: dict[str, Any] | None = None) -> Any:
