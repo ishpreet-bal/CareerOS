@@ -21,6 +21,7 @@ about specific providers or model names.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal, cast
 
@@ -177,6 +178,26 @@ class Router:
         return _with_expected_costs(out)
 
     # ---------------------------------------------------------------- selection
+    def _explore(
+        self, feasible: list[Candidate], chosen: Candidate, priority: str, key: str | None
+    ) -> Candidate | None:
+        """Exploration policy (M4): off unless ``routing.exploration_enabled``. Only for
+        priorities that may be downgraded (never critical/high), only among options that
+        already meet the floor and the budget, so quality and spending limits still hold;
+        it prefers the least-tried option, to sharpen routing history. Deterministic per
+        ``key`` (task and attempt), so a replay makes the same choice."""
+        rc = self.config.routing
+        if (
+            not rc.exploration_enabled
+            or key is None
+            or priority in rc.no_degrade_priorities
+            or len(feasible) < 2
+            or _unit(key) >= rc.exploration_rate
+        ):
+            return None
+        others = [c for c in feasible if c is not chosen]
+        return min(others, key=lambda c: (c.history_attempts, c.est_cost_usd, c.model_id))
+
     def floors(self, task_type: str, priority: str) -> tuple[float, float | None]:
         """(quality floor, lowest automatic-downgrade floor or None if not allowed)."""
         rc = self.config.routing
@@ -199,6 +220,7 @@ class Router:
         current: tuple[str, Effort] | None = None,
         escalation: Escalation | None = None,
         approved_floor: float | None = None,
+        explore_key: str | None = None,
     ) -> RouteDecision:
         """Select a model and effort.
 
@@ -265,6 +287,16 @@ class Router:
         eligible = [c for c in cands if c.p_accept >= hard_min - 1e-12]
         feasible = [c for c in eligible if c.meets_floor and c.within_budget]
         if feasible:
+            explored = self._explore(feasible, best(feasible), priority, explore_key)
+            if explored is not None:
+                return decision(
+                    "routed",
+                    explored,
+                    f"Exploration ({rc.exploration_rate:.0%} of {priority}-priority routes): "
+                    f"a less-tried option that also meets the floor (p={explored.p_accept:.2f}).",
+                    hard_min=hard_min,
+                    explored=True,
+                )
             return decision(
                 "routed",
                 best(feasible),
@@ -341,6 +373,11 @@ class Router:
             downgrade_option=asdict(down) if down else None,
             hard_min=hard_min,
         )
+
+
+def _unit(key: str) -> float:
+    """A deterministic number in [0, 1) from ``key`` (reproducible exploration)."""
+    return int(hashlib.sha256(key.encode()).hexdigest()[:12], 16) / float(16**12)
 
 
 def _with_expected_costs(cands: list[Candidate]) -> list[Candidate]:

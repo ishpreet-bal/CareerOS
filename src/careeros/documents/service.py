@@ -1,0 +1,301 @@
+"""Prepare an application package (M8): deterministic baseline or model path.
+
+Both paths end the same way: every statement is re-checked (truthfulness), documents are
+stored as versioned ``documents`` rows (personal data, in the data directory), copies are
+exported to ``<data dir>/exports/job-<id>/`` and the job's application moves to
+``ready_for_review``. **Nothing is ever submitted** - you review and submit.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from careeros.context import AppContext
+from careeros.core.db import from_json
+from careeros.core.errors import CareerOSError
+from careeros.discovery.service import analyze_job
+from careeros.documents.builder import (
+    build_answers,
+    build_letter,
+    build_resume,
+    grounding,
+    header_of,
+    render_answers,
+    render_resume,
+)
+from careeros.documents.truthfulness import (
+    GroundingFact,
+    Violation,
+    check_bullets,
+    check_letter,
+)
+from careeros.domain.models import (
+    Application,
+    ApplicationStatus,
+    Document,
+    DocumentKind,
+    ObjectiveStatus,
+    Priority,
+)
+from careeros.llm.base import ModelAdapter
+from careeros.profile.style import distance
+
+
+@dataclass
+class Package:
+    job_id: int
+    application_id: int
+    resume_md: str
+    letter_md: str
+    answers_md: str
+    document_ids: dict[str, int]
+    export_dir: Path
+    method: str
+    unsupported_claims: int
+    style_distance: float | None = None
+    objective_id: int | None = None
+    notes: list[str] = field(default_factory=list)
+
+
+def _context(ctx: AppContext, job_id: int) -> dict[str, Any]:
+    profile = ctx.personal.get_profile()
+    if profile is None:
+        raise CareerOSError("No profile: run `careeros profile import <file>` first.")
+    job = ctx.jobs.get(job_id)
+    company = ctx.companies.get(job.company_id)
+    analysis = ctx.jobs.get_analysis(job_id) or analyze_job(ctx, job_id)
+    facts = ctx.personal.list_facts()
+    if not facts:
+        raise CareerOSError("Your profile has no active facts to build documents from.")
+    skills = ctx.personal.list_skills()
+    score = ctx.db.query_one(
+        "SELECT top_fact_ids FROM match_scores WHERE job_id=? AND profile_version=?",
+        (job_id, profile.version),
+    )
+    research = ctx.db.query_one(
+        "SELECT summary, facts FROM company_research WHERE company_id=? AND expires_at > "
+        "datetime('now')",
+        (company.id,),
+    )
+    style = ctx.personal.latest_style_profile()
+    return {
+        "profile": profile,
+        "job": job,
+        "company": company,
+        "analysis": analysis,
+        "facts": facts,
+        "skills": skills,
+        "top": from_json(score["top_fact_ids"], []) if score else [],
+        "research": (
+            {
+                "summary": research["summary"],
+                "verified": from_json(research["facts"], {}).get("verified", []),
+            }
+            if research
+            else None
+        ),
+        "style": style.features if style else None,
+    }
+
+
+def _check_all(
+    c: dict[str, Any], bullets: list[dict[str, Any]], letter: str, letter_ids: list[Any]
+) -> list[Violation]:
+    facts = {
+        f.id: GroundingFact.from_dict(g)
+        for f, g in zip(c["facts"], grounding(c["facts"]), strict=True)
+        if f.id
+    }
+    evidenced = [s.name for s in c["skills"] if s.evidence_fact_ids]
+    job = c["job"]
+    return check_bullets(bullets, facts, evidenced) + check_letter(
+        letter,
+        letter_ids,
+        facts,
+        evidenced,
+        context=(job.description_raw or "") + str(c["research"] or ""),
+        title=f"{job.title} {c['company'].name}",
+    )
+
+
+def _store(
+    ctx: AppContext,
+    c: dict[str, Any],
+    resume_md: str,
+    letter_md: str,
+    answers_md: str,
+    *,
+    method: str,
+    objective_id: int | None,
+    unsupported: int,
+) -> Package:
+    job = c["job"]
+    assert job.id is not None
+    title = f"{job.title} - {c['company'].name}"
+    store = ctx.personal
+    ids: dict[str, int] = {}
+    for kind, body in (
+        (DocumentKind.RESUME_TAILORED, resume_md),
+        (DocumentKind.COVER_LETTER, letter_md),
+        (DocumentKind.APPLICATION_ANSWERS, answers_md),
+    ):
+        prev = [d for d in store.list_documents(kind) if d.job_id == job.id]
+        doc = store.add_document(
+            Document(
+                kind=kind,
+                title=title,
+                format="md",
+                job_id=job.id,
+                version=len(prev) + 1,
+                parent_document_id=prev[-1].id if prev else None,
+            ),
+            content=body.encode("utf-8"),
+        )
+        assert doc.id is not None
+        ids[kind.value] = doc.id
+    app = store.get_application_for_job(job.id) or store.create_application(
+        Application(job_id=job.id, priority=Priority.HIGH, deadline=job.closes_at)
+    )
+    assert app.id is not None
+    app = store.update_application(
+        app.model_copy(
+            update={
+                "resume_document_id": ids["resume_tailored"],
+                "cover_letter_document_id": ids["cover_letter"],
+                "answers_document_id": ids["application_answers"],
+                "objective_id": objective_id or app.objective_id,
+            }
+        ),
+        event=f"documents_prepared:{method}",
+    )
+    assert app.id is not None
+    if app.status in (ApplicationStatus.SHORTLISTED, ApplicationStatus.PREPARING):
+        store.update_application_status(
+            app.id, ApplicationStatus.READY_FOR_REVIEW, details={"method": method}
+        )
+    out = ctx.data_dir / "exports" / f"job-{job.id}"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "resume.md").write_text(resume_md, encoding="utf-8")
+    (out / "cover_letter.md").write_text(letter_md, encoding="utf-8")
+    (out / "answers.md").write_text(answers_md, encoding="utf-8")
+    style = distance(c["style"], letter_md) if c["style"] else None
+    return Package(
+        job_id=job.id,
+        application_id=app.id,
+        resume_md=resume_md,
+        letter_md=letter_md,
+        answers_md=answers_md,
+        document_ids=ids,
+        export_dir=out,
+        method=method,
+        unsupported_claims=unsupported,
+        style_distance=style,
+        objective_id=objective_id,
+    )
+
+
+def prepare_deterministic(ctx: AppContext, job_id: int) -> Package:
+    """No model: facts verbatim, template letter and answers. Always truthful."""
+    c = _context(ctx, job_id)
+    job, company = c["job"], c["company"]
+    resume = build_resume(c["profile"], c["facts"], c["skills"], c["analysis"], c["top"])
+    letter, letter_ids = build_letter(
+        c["profile"], c["facts"], job.title, company.name, c["analysis"], c["top"]
+    )
+    answers = build_answers(c["facts"], job.title, company.name, c["analysis"])
+    violations = _check_all(c, resume.bullets(), letter, letter_ids)
+    for a in answers:
+        violations += _check_all(c, [], str(a["answer"]), a["fact_ids"])
+    if violations:  # a bug in a template, never acceptable
+        raise CareerOSError(
+            "deterministic draft failed truthfulness: " + "; ".join(map(str, violations))
+        )
+    return _store(
+        ctx,
+        c,
+        render_resume(resume),
+        letter,
+        render_answers(answers),
+        method="deterministic",
+        objective_id=None,
+        unsupported=0,
+    )
+
+
+def application_inputs(c: dict[str, Any]) -> dict[str, Any]:
+    job = c["job"]
+    a = c["analysis"]
+    return {
+        "text": job.description_raw or job.title,
+        "job_title": job.title,
+        "company": c["company"].name,
+        "job_skills": list(a.get("required_skills", [])) + list(a.get("preferred_skills", [])),
+        "facts": grounding(c["facts"]),
+        "skills": [s.name for s in c["skills"] if s.evidence_fact_ids],
+        "candidate": header_of(c["profile"]),
+        **({"research": c["research"]} if c["research"] else {}),
+        **({"style_features": c["style"]} if c["style"] else {}),
+    }
+
+
+def prepare_with_models(
+    ctx: AppContext, job_id: int, *, adapter: ModelAdapter | None = None
+) -> Package:
+    """Run the ``prepare_application`` playbook through the Career Manager (mock models
+    unless real providers were approved, M10), then store the checked result."""
+    from careeros.manager.manager import CareerManager, ObjectiveRequest
+
+    c = _context(ctx, job_id)
+    manager = CareerManager(ctx, adapter=adapter)
+    oid = manager.submit(
+        ObjectiveRequest(
+            title=f"Prepare application: {c['job'].title} at {c['company'].name}",
+            kind="prepare_application",
+            inputs=application_inputs(c),
+        )
+    )
+    summary = manager.run(oid)
+    if summary.status is not ObjectiveStatus.DONE:
+        raise CareerOSError(
+            f"Objective {oid} is {summary.status.value} ({summary.stop_reason}). "
+            "See `careeros approvals` and `careeros resume {oid}`."
+        )
+    return collect(ctx, job_id, oid)
+
+
+def collect(ctx: AppContext, job_id: int, objective_id: int) -> Package:
+    """Store the result of a finished ``prepare_application`` objective."""
+    c = _context(ctx, job_id)
+    row = ctx.db.query_one(
+        "SELECT r.output FROM tasks t JOIN task_results r ON r.id = t.accepted_result_id"
+        " WHERE t.objective_id=? AND t.step='assemble'",
+        (objective_id,),
+    )
+    if row is None:
+        raise CareerOSError(f"objective {objective_id} has no assembled package")
+    out = from_json(row["output"], {})
+    bullets = out.get("resume_bullets", [])
+    letter = str(out.get("letter", ""))
+    violations = _check_all(c, bullets, letter, out.get("letter_fact_ids", []))
+    if violations:
+        raise CareerOSError(
+            "package failed the final truthfulness check: " + "; ".join(map(str, violations))
+        )
+    rewrites = {int(k): v for k, v in (out.get("rewrites") or {}).items()}
+    job, company = c["job"], c["company"]
+    resume = build_resume(
+        c["profile"], c["facts"], c["skills"], c["analysis"], c["top"], rewrites=rewrites
+    )
+    answers = build_answers(c["facts"], job.title, company.name, c["analysis"])
+    return _store(
+        ctx,
+        c,
+        render_resume(resume),
+        letter.strip() + "\n",
+        render_answers(answers),
+        method="model",
+        objective_id=objective_id,
+        unsupported=0,
+    )

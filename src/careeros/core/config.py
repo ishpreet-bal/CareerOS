@@ -323,6 +323,8 @@ class RoutingConfig(_Strict):
     quality_floors: dict[Priority, float] = Field(default_factory=lambda: dict(_DEFAULT_FLOORS))
     #: Not used in M2: routing is deterministic so results are reproducible.
     exploration_rate: float = Field(default=0.05, ge=0, le=0.5)
+    #: Exploration (M4) is opt-in: off by default so routing stays fully deterministic.
+    exploration_enabled: bool = False
     prior_strength: float = Field(default=4.0, gt=0)
     #: Prior belief about the complexity each tier handles reliably (before any history).
     tier_skill: dict[int, float] = Field(default_factory=_default_tier_skill)

@@ -10,8 +10,9 @@ import typer
 
 from careeros import __version__
 from careeros.cli.common import ConfigDirOpt, load
-from careeros.cli.jobs_cmd import jobs_app
+from careeros.cli.jobs_cmd import apply_app, jobs_app
 from careeros.cli.profile_cmd import profile_app
+from careeros.cli.tracking_cmd import app_app, dashboard, snapshot_app
 from careeros.context import open_context
 from careeros.core.backup import backup_database, restore_database, verify_backup
 from careeros.core.clock import utc_now
@@ -31,6 +32,10 @@ app.add_typer(config_app, name="config")
 
 app.add_typer(profile_app, name="profile")
 app.add_typer(jobs_app, name="jobs")
+app.add_typer(apply_app, name="apply")
+app.add_typer(app_app, name="app")
+app.add_typer(snapshot_app, name="snapshot")
+app.command("dashboard")(dashboard)
 
 
 def _load(config_dir: Path | None) -> AppConfig:

@@ -176,9 +176,18 @@ class AssemblePackageWorker:
 
 
 def default_registry() -> WorkerRegistry:
+    from careeros.documents.workers import (  # local: documents builds on this module
+        AssembleDocumentsWorker,
+        CoverLetterWorker,
+        ResumeTailorWorker,
+    )
+
     reg = WorkerRegistry()
     reg.add_model(ModelStepWorker())
+    reg.add_model(ResumeTailorWorker())
+    reg.add_model(CoverLetterWorker())
     reg.add_deterministic(ExtractKeywordsWorker())
     reg.add_deterministic(GateWorker())
     reg.add_deterministic(AssemblePackageWorker())
+    reg.add_deterministic(AssembleDocumentsWorker())
     return reg

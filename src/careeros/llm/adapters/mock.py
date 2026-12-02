@@ -191,6 +191,8 @@ class MockAdapter:
             confidence = min(1.0, max(0.0, sim.skill + rng.uniform(0.0, 0.1)))
         elif schema.kind == "plan":
             output = self._plan_output(request, quality)
+        elif schema.kind in ("grounded_resume", "grounded_letter"):
+            output = _grounded(schema, request, quality, rng)
         else:
             output = _fill_generic(schema, request.task_type, quality)
             if "factual_sources" in request.simulation:
@@ -369,6 +371,44 @@ def _judge_claims(subject: dict[str, Any], *, lax: bool) -> list[dict[str, Any]]
             verdict = "unsupported"
         out.append({"id": c.get("id"), "verdict": verdict})
     return out
+
+
+#: A simulated writer below this quality invents a result the facts do not support, so
+#: the truthfulness checker (M8) has something real to catch.
+FABRICATION_BELOW = 0.75
+
+
+def _grounded(
+    schema: OutputSchema, request: ModelRequest, quality: float, rng: random.Random
+) -> dict[str, Any]:
+    """Simulated fact-grounded drafts (M8): bullets/sentences built from the facts given
+    in ``simulation.grounding_facts``, each citing its fact id."""
+    facts = [f for f in request.simulation.get("grounding_facts", []) if isinstance(f, dict)]
+    usable = [f for f in facts if f.get("category") != "education"] or facts
+    fabricate = quality < FABRICATION_BELOW
+    if schema.kind == "grounded_resume":
+        bullets = [
+            {"text": str(f.get("description") or f["text"]), "fact_ids": [f["id"]]}
+            for f in usable[:4]
+        ]
+        if fabricate and bullets:
+            bullets.append(
+                {
+                    "text": "Improved accuracy by 340% using Kubernetes.",
+                    "fact_ids": [usable[0]["id"]],
+                }
+            )
+        return {"bullets": bullets or [{"text": "No facts given.", "fact_ids": []}]}
+    title = str(request.simulation.get("job_title", "this"))
+    company = str(request.simulation.get("company", "your company"))
+    sentences = [f"I am applying for the {title} role at {company}."]
+    for f in usable[:2]:
+        desc = str(f.get("description") or f["text"]).rstrip(".")
+        sentences.append(f"My work on this is described as follows: {desc}.")
+    if fabricate:
+        sentences.append("I led a team of 12 engineers at a Fortune 500 company.")
+    sentences.append("Thank you for your consideration.")
+    return {"letter": " ".join(sentences), "fact_ids": [f["id"] for f in usable[:2]]}
 
 
 def _fill_generic(schema: OutputSchema, task_type: str, quality: float) -> dict[str, Any]:

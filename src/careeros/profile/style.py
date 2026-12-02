@@ -13,7 +13,9 @@ import math
 import re
 from collections.abc import Iterable
 
-_SENT_RE = re.compile(r"[^.!?]+[.!?]+|[^.!?]+$")
+#: A sentence ends at . ! ? followed by whitespace and a capital/quote/digit (so "0.87"
+#: and "e.g. this" do not split).
+_SENT_SPLIT = re.compile(r"(?<=[.!?])[\"')\]]*\s+(?=[A-Z0-9\"'(\[])")
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z'\-]*")
 FUNCTION_WORDS = (
     "the",
@@ -57,7 +59,7 @@ DISTANCE_SCALES: dict[str, float] = {
 
 
 def sentences(text: str) -> list[str]:
-    return [s.strip() for s in _SENT_RE.findall(" ".join(text.split())) if s.strip()]
+    return [s.strip() for s in _SENT_SPLIT.split(" ".join(text.split())) if s.strip()]
 
 
 def words(text: str) -> list[str]:

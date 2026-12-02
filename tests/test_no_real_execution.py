@@ -38,6 +38,12 @@ FORBIDDEN_IMPORTS = {
     "aiohttp",
     "google.generativeai",
 }
+#: Vendor SDKs are never imported anywhere.
+VENDOR_SDKS = {"anthropic", "openai", "google.generativeai"}
+#: The only modules allowed to do network I/O, each behind its own off-by-default gate:
+#: the public job-board client (ADR 0009: ``discovery.allow_network``). Adding a file here
+#: is a reviewed decision, not a convenience.
+NETWORK_MODULES = {"src/careeros/discovery/sources.py": {"urllib.request"}}
 
 
 class FakeRealAdapter:
@@ -194,6 +200,7 @@ def test_every_recorded_call_is_simulated(ctx: AppContext) -> None:
 def test_source_has_no_network_or_vendor_sdk_imports() -> None:
     offenders = []
     for path in (REPO_ROOT / "src" / "careeros").rglob("*.py"):
+        allowed = NETWORK_MODULES.get(str(path.relative_to(REPO_ROOT)), set()) - VENDOR_SDKS
         tree = ast.parse(path.read_text())
         for node in ast.walk(tree):
             names = []
@@ -202,9 +209,21 @@ def test_source_has_no_network_or_vendor_sdk_imports() -> None:
             elif isinstance(node, ast.ImportFrom) and node.module:
                 names = [node.module]
             for n in names:
+                if n in allowed:
+                    continue
                 if any(n == f or n.startswith(f + ".") for f in FORBIDDEN_IMPORTS):
                     offenders.append(f"{path.name}: {n}")
     assert offenders == []
+
+
+def test_network_modules_are_gated_off_by_default() -> None:
+    from careeros.core.config import DiscoveryConfig
+    from careeros.discovery.sources import NetworkDisabledError, OfflineFetcher, make_fetcher
+
+    assert DiscoveryConfig().allow_network is False
+    assert isinstance(make_fetcher(DiscoveryConfig()), OfflineFetcher)
+    with pytest.raises(NetworkDisabledError):
+        OfflineFetcher().get_json(None)  # type: ignore[arg-type]
 
 
 def test_only_offline_adapters_exist() -> None:

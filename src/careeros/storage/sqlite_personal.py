@@ -454,6 +454,43 @@ class SQLitePersonalStore:
             )
         return self.get_application(app_id)
 
+    def get_application_for_job(self, job_id: int) -> Application | None:
+        r = self.db.query_one("SELECT * FROM applications WHERE job_id=?", (job_id,))
+        return None if r is None else self._row_to_app(r)
+
+    def update_application(self, app: Application, *, event: str = "updated") -> Application:
+        """Update an application's non-status fields (documents, deadline, priority,
+        notes, objective, outcome date) and append an event, atomically."""
+        if app.id is None:
+            raise ValueError("update_application needs an id")
+        now = utc_now_iso()
+        with self.db.transaction() as c:
+            cur = c.execute(
+                "UPDATE applications SET priority=?, deadline=?, resume_document_id=?,"
+                " cover_letter_document_id=?, answers_document_id=?, objective_id=?, notes=?,"
+                " outcome_at=?, updated_at=? WHERE id=?",
+                (
+                    app.priority.value,
+                    app.deadline,
+                    app.resume_document_id,
+                    app.cover_letter_document_id,
+                    app.answers_document_id,
+                    app.objective_id,
+                    app.notes,
+                    app.outcome_at,
+                    now,
+                    app.id,
+                ),
+            )
+            if cur.rowcount == 0:
+                raise NotFoundError(f"Application {app.id} not found")
+            c.execute(
+                "INSERT INTO application_events (application_id, event_type, occurred_at)"
+                " VALUES (?,?,?)",
+                (app.id, event, now),
+            )
+        return self.get_application(app.id)
+
     def list_application_events(self, app_id: int) -> list[ApplicationEvent]:
         rows = self.db.query(
             "SELECT * FROM application_events WHERE application_id=? ORDER BY id", (app_id,)

@@ -206,3 +206,34 @@ def research_cmd(
         typer.echo(f"  verified: {f['text']}")
     for u in r.unverified:
         typer.echo(f"  unverified: {u}")
+
+
+apply_app = typer.Typer(no_args_is_help=True, help="Prepare application packages (never submits).")
+
+
+@apply_app.command("prepare")
+def prepare_cmd(
+    job_id: int,
+    deterministic: Annotated[
+        bool,
+        typer.Option("--deterministic", help="No models at all: facts verbatim + templates."),
+    ] = False,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """Draft a tailored resume, cover letter and answers for one job, fact-checked."""
+    from careeros.documents.service import prepare_deterministic, prepare_with_models
+
+    cfg = load(config_dir)
+    try:
+        with open_context(cfg) as ctx:
+            pkg = (prepare_deterministic if deterministic else prepare_with_models)(ctx, job_id)
+    except CareerOSError as exc:
+        fail(exc)
+    typer.echo(
+        f"Package for job {pkg.job_id} ({pkg.method}); application {pkg.application_id}"
+        " is ready for YOUR review. CareerOS never submits."
+    )
+    typer.echo(f"  unsupported claims: {pkg.unsupported_claims}")
+    if pkg.style_distance is not None:
+        typer.echo(f"  cover-letter style distance: {pkg.style_distance} (lower = more like you)")
+    typer.echo(f"  files: {pkg.export_dir}")

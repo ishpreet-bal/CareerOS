@@ -1,0 +1,31 @@
+# M8: prepare an application package for one job. Inputs are assembled by
+# `careeros apply prepare <job>` (posting text, your facts with ids, evidenced skills,
+# style profile, and cached employer research if `careeros jobs research` ran). Every draft must pass the truthfulness rules (T1-T5): a draft with an
+# unsupported claim is rejected with the violations as feedback and retried/escalated.
+# CareerOS never submits anything: the result is a package for YOU to review and submit.
+name: prepare_application
+description: Tailored resume, cover letter and checks for one job.
+keywords: [prepare, application, tailor, resume, cover, letter]
+priority: high
+budget_usd: 1.00
+definition_of_done: ["accepted:all_required"]
+plan:
+  steps:
+    - id: tailor_resume
+      worker: tailor_resume
+      task_type: resume.tailor
+      title: Tailor resume bullets (fact-grounded)
+      output: {required: [bullets], types: {bullets: list}, kind: grounded_resume}
+
+    - id: draft_cover_letter
+      worker: draft_cover_letter
+      task_type: cover_letter.draft
+      title: Draft cover letter (fact-grounded)
+      output: {required: [letter, fact_ids], types: {letter: string, fact_ids: list}, kind: grounded_letter}
+
+    - id: assemble
+      worker: assemble_documents
+      mode: deterministic
+      task_type: job.normalize
+      title: Re-check every draft and assemble (code, no model)
+      depends_on: [tailor_resume, draft_cover_letter]

@@ -1737,6 +1737,7 @@ class CareerManager:
             escalation=escalation,
             input_tokens=input_tokens,
             approved_floor=approved,
+            explore_key=f"task:{task.id}:a{task.attempt}" if escalation is None else None,
         )
         if escalation == "effort" and route.status not in (
             "routed",
@@ -1853,6 +1854,7 @@ class CareerManager:
                 effort=effort,
                 seed_salt=f"task:{task.id}:attempt:{attempt}",
                 simulation={
+                    **base.simulation,  # worker hints for offline simulators (M8)
                     "step": spec.id,
                     "complexity": complexity_value,
                     "target_output_tokens": policy.expected_output_tokens,
