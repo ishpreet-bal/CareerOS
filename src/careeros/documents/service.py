@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from careeros.context import AppContext
-from careeros.core.clock import utc_now_iso
+from careeros.core.clock import utc_now, utc_now_iso
 from careeros.core.db import from_json
 from careeros.core.errors import CareerOSError
 from careeros.discovery.service import analyze_job
@@ -30,6 +30,7 @@ from careeros.documents.builder import (
     render_resume,
 )
 from careeros.documents.keywords import Coverage, coverage, posting_terms
+from careeros.documents.playbook import PLAYBOOK_VERSION, Grade, grade_bullets, grade_letter
 from careeros.documents.truthfulness import (
     GroundingFact,
     Violation,
@@ -128,7 +129,9 @@ def _check_all(
         facts,
         evidenced,
         context=(job.description_raw or "") + str(c["research"] or ""),
-        title=f"{job.title} {c['company'].name}",
+        # Your stated terms (preferences.terms) may be named in the availability line.
+        title=f"{job.title} {c['company'].name} "
+        + " ".join(map(str, c["profile"].preferences.get("terms") or [])),
     )
 
 
@@ -171,8 +174,23 @@ def _store(
         check_text(a, kind="answer", style_profile=c["style"])
         for a in answers_md.split("\n## ")[1:]
     ]
+    # Playbook grades (documents/playbook.py): the standard every package is held to.
+    letter_grade = grade_letter(
+        letter_md,
+        company=c["company"].name,
+        posting_terms=terms + [w for w in job.title.split() if len(w) > 3],
+    )
+    bullet_grade = grade_bullets(
+        [b[2] for e in jr.experience + jr.projects for b in e.bullets],
+        [[b[2] for b in e.bullets] for e in jr.experience + jr.projects],
+    )
+    letter_pages = jake.letter_pdf(
+        c["profile"], letter_md, utc_now().strftime("%B %-d, %Y"), out / "cover_letter.pdf"
+    )
     (out / "report.md").write_text(
-        _report(c, kw, letter_style, answer_styles, fit, method), encoding="utf-8"
+        _report(c, kw, letter_style, answer_styles, fit, method)
+        + _playbook_section(letter_grade, bullet_grade, letter_pages),
+        encoding="utf-8",
     )
     (out / "meta.json").write_text(
         json.dumps(
@@ -181,6 +199,11 @@ def _store(
                 "method": method,
                 "prepared_at": utc_now_iso(),
                 "letter_score": letter_style.score,
+                "playbook_version": PLAYBOOK_VERSION,
+                "letter_playbook": letter_grade.score,
+                "letter_words": letter_grade.metrics.get("words"),
+                "letter_pages": letter_pages,
+                "resume_playbook": bullet_grade.score,
                 "letter_passed": letter_style.passed,
                 "keyword_coverage": round(kw.ratio, 3),
                 "keywords_matched": kw.matched,
@@ -286,6 +309,20 @@ def _apply_kit(c: dict[str, Any], out: Path) -> str:
         "| Work authorization / sponsorship | answer yourself - CareerOS never assumes it |",
         "",
         "Application answers: see answers.md in this folder.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _playbook_section(letter: Grade, bullets: Grade, letter_pages: int | None) -> str:
+    lines = [
+        "",
+        f"## Playbook ({PLAYBOOK_VERSION})",
+        f"- cover letter: {letter.score}/100, {letter.metrics.get('words')} words, "
+        f"{letter_pages if letter_pages is not None else '?'} page(s)"
+        + ("" if letter.passed else " - NEEDS WORK"),
+        *[f"  - {i}" for i in letter.issues],
+        f"- resume bullets: {bullets.score}/100" + ("" if bullets.passed else " - NEEDS WORK"),
+        *[f"  - {i}" for i in bullets.issues],
     ]
     return "\n".join(lines) + "\n"
 

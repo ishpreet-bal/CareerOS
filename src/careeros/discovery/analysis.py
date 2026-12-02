@@ -24,6 +24,11 @@ SKILLS: dict[str, str] = {
         "Microcontrollers", "ARM", "STM32", "FPGA", "PCB", "I2C", "SPI", "UART", "CAN",
         "Firmware", "Distributed Systems", "Operating Systems", "Data Structures",
         "Algorithms", "Unit Testing", "Testing",
+        "Power Apps", "Power Automate", "Dataverse", "Azure SQL", "Supabase", "Prisma",
+        "Drizzle", "Expo", "React Native", "Next.js", "Playwright", "Vitest", "Stripe",
+        "Flask", "Raspberry Pi", "Anthropic API", "Claude API", "Excel", "Matplotlib",
+        "SystemVerilog", "SQLite", "LaTeX", "GitHub Actions", "Vercel", "Clerk",
+        "Tailwind CSS", "OpenAI API", "RAG", "Agents", "Tool Use",
     ]
 }  # fmt: skip
 _SPECIAL = {"c": r"(?<![\w+#])c(?![\w+#])", "r": r"(?<![\w])r(?![\w&])", "go": r"\bgo(?:lang)?\b"}

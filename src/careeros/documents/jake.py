@@ -122,6 +122,7 @@ class Entry:
     bullets: list[tuple[float, int, str]] = field(default_factory=list)
     tech: list[str] = field(default_factory=list)
     relevance: float = 0.0
+    link: str | None = None
 
 
 def _group(facts: list[ProfileFact]) -> dict[str, list[ProfileFact]]:
@@ -192,6 +193,8 @@ class JakeResume:
             for e in entries:
                 if project:
                     head = rf"\textbf{{{tex(e.title)}}}"
+                    if e.link:
+                        head = rf"\href{{{e.link}}}{{\textbf{{{tex(e.title)}}}}}"
                     if e.tech:
                         head += rf" $|$ \emph{{{tex(', '.join(e.tech[:5]))}}}"
                     out.append(rf"    \resumeProjectHeading{{{head}}}{{{tex(e.dates)}}}")
@@ -296,6 +299,7 @@ def build(
             update={"start_date": starts[0] if starts else None, "end_date": last_end}
         )
         e = Entry(name, "", "", dates(head), bullets[:3], tech=tech)
+        e.link = next((str(f.metrics["link"]) for f in fs if f.metrics.get("link")), None)
         e.relevance = max(b[0] for b in bullets)
         projs.append(e)
     projs.sort(key=lambda e: -e.relevance)
@@ -395,3 +399,39 @@ def hanging_lines(pdf: Path) -> list[str]:
             if full and short:
                 out.append(" ".join(cur[2]))
     return out
+
+
+LETTER_PREAMBLE = r"""\documentclass[letterpaper,11pt]{article}
+\usepackage[empty]{fullpage}
+\usepackage[hidelinks]{hyperref}
+\usepackage[top=0.8in,bottom=0.8in,left=0.9in,right=0.9in]{geometry}
+\input{glyphtounicode}
+\pdfgentounicode=1
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{9pt}
+\linespread{1.08}
+\pagestyle{empty}
+"""
+
+
+def render_letter(profile: CandidateProfile, letter: str, date: str) -> str:
+    """The cover letter on one page, under the same name/contact header as the resume."""
+    contact = [tex(profile.email)] if profile.email else []
+    for link in profile.links:
+        shown = re.sub(r"^https?://(www\.)?", "", link).rstrip("/")
+        contact.append(rf"\href{{{link}}}{{{tex(shown)}}}")
+    paras = [p.strip() for p in letter.strip().split("\n\n") if p.strip()]
+    body = [tex(p).replace("\n", r" \\ ") for p in paras]
+    return "\n".join(
+        [LETTER_PREAMBLE, r"\begin{document}", r"\begin{center}",
+         rf"{{\LARGE \textbf{{{tex(profile.full_name or '')}}}}} \\[3pt]",
+         r"\small " + r" $|$ ".join(contact), r"\end{center}", r"\vspace{6pt}",
+         tex(date), "", *[b + "\n" for b in body], r"\end{document}"]
+    )  # fmt: skip
+
+
+def letter_pdf(profile: CandidateProfile, letter: str, date: str, out_pdf: Path) -> int | None:
+    """Compile the letter; returns its page count, or None without pdflatex."""
+    if not pdflatex_available():
+        return None
+    return compile_pdf(render_letter(profile, letter, date), out_pdf)

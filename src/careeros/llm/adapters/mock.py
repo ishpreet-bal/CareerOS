@@ -401,14 +401,39 @@ def _grounded(
         return {"bullets": bullets or [{"text": "No facts given.", "fact_ids": []}]}
     title = str(request.simulation.get("job_title", "this"))
     company = str(request.simulation.get("company", "your company"))
-    sentences = [f"I am applying for the {title} role at {company}."]
-    for f in usable[:2]:
+    skills = [str(x) for x in request.simulation.get("job_skills", [])][:2]
+    paras = [f"Dear {company} hiring team,"]
+    opening = f"I am applying for the {title} role at {company}."
+    if skills:
+        opening += f" The posting asks for {' and '.join(skills)}."
+    paras.append(opening + " Here is the work of mine that fits it best.")
+    for f in usable[:3]:
         desc = str(f.get("description") or f["text"]).rstrip(".")
-        sentences.append(f"My work on this is described as follows: {desc}.")
+        paras.append(f"One example from my own work: {desc}. " + _MOCK_FILLER[len(paras) % 3])
     if fabricate:
-        sentences.append("I led a team of 12 engineers at a Fortune 500 company.")
-    sentences.append("Thank you for your consideration.")
-    return {"letter": " ".join(sentences), "fact_ids": [f["id"] for f in usable[:2]]}
+        paras.append("I led a team of 12 engineers at a Fortune 500 company.")
+    paras.append(
+        "Work like this is what I enjoy most. Small tools that save people time add up, and "
+        "the details are where they succeed or fail."
+    )
+    close = (
+        f"I am available for the terms listed in my application, and I would be glad to talk "
+        f"with the team at {company} about this role."
+    )
+    while len(" ".join([*paras, close]).split()) < 345:
+        paras.insert(-1, _MOCK_FILLER[len(paras) % 3])
+    paras.append(close)
+    paras.append("Thanks for reading.")
+    return {"letter": "\n\n".join(paras), "fact_ids": [f["id"] for f in usable[:3]]}
+
+
+#: Neutral sentences with no claims, so simulated letters reach a full page.
+_MOCK_FILLER = (
+    "That project taught me to test assumptions early and keep the design simple.",
+    "Getting the details right there took longer than the first version did, and it was worth it.",
+    "Looking back, the most useful habit it built was writing down what each part had to do "
+    "before writing the code for it.",
+)
 
 
 def _fill_generic(schema: OutputSchema, task_type: str, quality: float) -> dict[str, Any]:

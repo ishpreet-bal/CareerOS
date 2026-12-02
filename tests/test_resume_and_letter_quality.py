@@ -137,3 +137,22 @@ def test_package_with_paragraph_letter_is_truthful(world: AppContext) -> None:
     )
     pkg = prepare_deterministic(world, job.id or 0)  # raises if any claim is unsupported
     assert "C firmware" in pkg.letter_md and pkg.letter_style and pkg.letter_style.passed
+
+
+def test_apply_audit_grades_stored_packages(world: AppContext) -> None:
+    from typer.testing import CliRunner
+
+    from careeros.cli.main import app
+
+    job, _ = add_manual(
+        world,
+        company="Northwind (synthetic)",
+        title="Firmware Intern - Summer 2027",
+        text="Requirements:\n- C and FreeRTOS",
+        location="Toronto, ON",
+    )
+    prepare_deterministic(world, job.id or 0)
+    out = CliRunner().invoke(app, ["apply", "audit"])
+    assert out.exit_code == 0, out.output
+    assert f"#{job.id} Firmware Intern" in out.output
+    assert "1 package(s) audited against playbook-v1" in out.output

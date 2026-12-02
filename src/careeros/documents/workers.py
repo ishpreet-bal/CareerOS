@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from careeros.documents.playbook import LETTER_RULES, RESUME_RULES, grade_bullets, grade_letter
 from careeros.documents.truthfulness import GroundingFact, check_bullets, check_letter
 from careeros.domain.models import ResultStatus, WorkerResult
 from careeros.llm.contracts import ModelRequest
@@ -54,6 +55,7 @@ def _common(step: StepContext, task: str, output_hint: str) -> ModelRequest:
         "Job requirements: " + json.dumps(step.params.get("job_skills", [])),
         GROUNDING_RULES,
         WRITING_RULES,
+        RESUME_RULES if "resume" in task.lower() else LETTER_RULES,
         "Candidate facts: " + json.dumps(facts, sort_keys=True),
         "Output: " + output_hint,
     ]
@@ -102,6 +104,9 @@ class ResumeTailorWorker:
         report = check_text(text, kind="bullets")
         if not report.passed:
             raise OutputValidationError("writing check failed: " + report.feedback())
+        grade = grade_bullets([t for t in text.splitlines() if t.strip()])
+        if not grade.passed:
+            raise OutputValidationError("playbook check failed: " + grade.feedback())
         result.metrics["unsupported_claims"] = 0
         result.metrics["writing_score"] = report.score
         return result
@@ -158,7 +163,15 @@ class CoverLetterWorker:
         )
         if not report.passed:
             raise OutputValidationError("writing check failed: " + report.feedback())
+        grade = grade_letter(
+            str(result.output.get("letter", "")),
+            company=str(step.params.get("company", "")),
+            posting_terms=terms,
+        )
+        if not grade.passed:
+            raise OutputValidationError("playbook check failed: " + grade.feedback())
         result.metrics["writing_score"] = report.score
+        result.metrics["playbook_score"] = grade.score
         style = step.params.get("style_features")
         if isinstance(style, dict) and style:
             d = distance(style, str(result.output["letter"]))

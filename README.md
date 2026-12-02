@@ -60,6 +60,7 @@ $C shortlist
 $C jobs research 1      # employer research from the posting (mock model; cached afterwards)
 $C apply prepare 1      # fact-checked resume, letter, answers (mock models)
 $C apply prepare 1 --deterministic   # same, with no model at all
+$C apply audit          # grade every package against the resume/letter playbook
 $C app update 1 submitted            # after YOU submitted it
 $C app stats && $C dashboard
 ```

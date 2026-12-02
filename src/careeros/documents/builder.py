@@ -270,16 +270,34 @@ def job_themes(title: str, analysis: dict[str, Any]) -> set[str]:
     return set(theme_weights(title, analysis))
 
 
+def _terms_span(profile: CandidateProfile) -> str | None:
+    terms = [str(t) for t in profile.preferences.get("terms") or []]
+    if not terms:
+        return None
+    return terms[0] if len(terms) == 1 else f"{terms[0]} through {terms[-1]}"
+
+
 def _paragraph_letter(
     profile: CandidateProfile,
     facts: list[ProfileFact],
     job_title: str,
     company: str,
     analysis: dict[str, Any],
+    *,
+    min_words: int = 340,
 ) -> tuple[str, list[int]] | None:
-    """Letter from the profile's own paragraphs (preferences.letter_paragraphs), chosen
-    by the posting's themes. None when the profile has none."""
-    paras = profile.preferences.get("letter_paragraphs") or []
+    """A full-page letter (about 350-450 words) from the profile's own material:
+
+    1. opening - the role and employer, who you are, why this kind of work;
+    2-3. stories - the paragraphs that best fit the posting's themes (a third is added
+       only while the letter is short of a full page);
+    4. how you work - ``preferences.letter_voice`` (your own words; one paragraph, or
+       one per theme with a ``default``);
+    5. availability (your terms) and a direct close.
+
+    None when the profile has no letter paragraphs."""
+    prefs = profile.preferences
+    paras = prefs.get("letter_paragraphs") or []
     by_key = {f.fact_key: f for f in facts if f.fact_key}
     weights = theme_weights(job_title, analysis)
     themes = set(weights)
@@ -293,33 +311,58 @@ def _paragraph_letter(
     if not scored:
         return None
     scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    chosen = scored[:2]
     edu = next((f for f in facts if f.category is FactCategory.EDUCATION), None)
-    cited = [fid for *_, ids in chosen for fid in ids if fid] + ([edu.id] if edu and edu.id else [])
-    intros = profile.preferences.get("letter_intros") or {}
     ranked_themes = sorted((t for t in INTRO_ORDER if t in themes), key=lambda t: -weights[t])
+    intros = prefs.get("letter_intros") or {}
+    whys = prefs.get("letter_why") or {}
     intro = next((str(intros[t]) for t in ranked_themes if t in intros), "")
+    why = next((str(whys[t]) for t in ranked_themes if t in whys), "")
+
     opening = f"I'm applying for the {job_title} role at {company}."
     if edu and edu.organization:
         degree = re.sub(r"^B\.Eng\.\s*", "", edu.title.replace(" (in progress)", ""))
-        opening += f" I'm a {degree} student at {edu.organization}."
-    if intro:
-        opening += " " + intro
+        opening += f" I study {degree} at {edu.organization}."
+    opening += "".join(f" {x}" for x in (intro, why) if x)
+
+    # letter_voice: one paragraph, or a mapping theme -> paragraph (plus "default").
+    raw_voice = prefs.get("letter_voice") or ""
+    if isinstance(raw_voice, dict):
+        raw_voice = next(
+            (raw_voice[t] for t in ranked_themes if t in raw_voice), raw_voice.get("default", "")
+        )
+    voice = str(raw_voice).strip()
+    span = _terms_span(profile)
     site = next(
         (link for link in profile.links if "linkedin" not in link and "github" not in link), None
     )
-    closing = f"I'd like to bring that kind of work to {company}."
+    close = f"I'm available for internship and co-op terms from {span}. " if span else ""
+    close += f"I'd be glad to talk about how I could help the team at {company}."
     if site:
         shown = re.sub(r"^https?://(www\.)?", "", site).rstrip("/")
-        closing += f" My resume has the details, and there is more at {shown}."
-    else:
-        closing += " My resume has the details."
-    body = [str(p[2]["text"]).strip() for p in chosen]
-    letter = "\n\n".join(
-        [f"Dear {company} hiring team,", opening, *body, closing,
-         f"Thanks for reading,\n{profile.full_name or ''}".rstrip()]
-    )  # fmt: skip
-    return letter + "\n", cited
+        close += f" My resume has the details, and {shown} has write-ups of these projects."
+
+    chosen = scored[:2]
+
+    def assemble(stories: list[Any]) -> str:
+        body = [str(p[2]["text"]).strip() for p in stories]
+        middle = (
+            [voice + f" That is the kind of work I'd like to keep doing at {company}."]
+            if voice
+            else []
+        )
+        return "\n\n".join(
+            [f"Dear {company} hiring team,", opening, *body, *middle, close,
+             f"Thanks for reading,\n{profile.full_name or ''}".rstrip()]
+        ) + "\n"  # fmt: skip
+
+    letter = assemble(chosen)
+    extra = 2
+    while len(letter.split()) < min_words and extra < len(scored):
+        chosen = [*chosen, scored[extra]]
+        extra += 1
+        letter = assemble(chosen)
+    cited = [fid for *_, ids in chosen for fid in ids if fid] + ([edu.id] if edu and edu.id else [])
+    return letter, cited
 
 
 def build_letter(
@@ -394,7 +437,11 @@ def build_answers(
             return [
                 {"question": DEFAULT_QUESTIONS[0], "answer": " ".join([intro, *body[:1]]),
                  "fact_ids": cited},
-                {"question": DEFAULT_QUESTIONS[1], "answer": body[-1], "fact_ids": cited},
+                {
+                    "question": DEFAULT_QUESTIONS[1],
+                    "answer": body[1] if len(body) > 2 else body[0],
+                    "fact_ids": cited,
+                },
             ]  # fmt: skip
     ranked = sorted(
         (f for f in facts if f.category in (FactCategory.PROJECT, FactCategory.EXPERIENCE)),

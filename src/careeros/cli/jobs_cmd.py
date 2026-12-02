@@ -345,3 +345,41 @@ def detect_cmd(
         scores = det.score(f.read_text(encoding="utf-8"))
         typer.echo(f"{f}: " + ", ".join(f"{s.detector} {s.p_ai:.2f}" for s in scores))
     typer.echo("P(AI) from open-source detectors; noisy, and they also flag human writing.")
+
+
+@apply_app.command("audit")
+def audit_cmd(config_dir: ConfigDirOpt = None) -> None:
+    """Grade every prepared package against the current playbook (consistency check)."""
+    import json
+
+    from careeros.documents.playbook import PLAYBOOK_VERSION, grade_letter
+    from careeros.tracking.dashboard import application_records
+
+    cfg = load(config_dir)
+    rows = 0
+    failing = 0
+    with open_context(cfg) as ctx:
+        for r in application_records(ctx):
+            folder = r["folder"]
+            if folder is None or not (folder / "cover_letter.md").exists():
+                continue
+            rows += 1
+            letter = (folder / "cover_letter.md").read_text(encoding="utf-8")
+            meta = (
+                json.loads((folder / "meta.json").read_text())
+                if (folder / "meta.json").exists()
+                else {}
+            )
+            terms = list(meta.get("keywords_matched", []))
+            terms += [w for w in r["title"].split() if len(w) > 3]
+            g = grade_letter(letter, company=r["company"], posting_terms=terms)
+            ok = g.passed and meta.get("resume_pages") in (1, None)
+            failing += not ok
+            typer.echo(
+                f"{'OK  ' if ok else 'FIX '} #{r['job_id']} {r['title'][:44]}"
+                f" - {r['company'][:18]}: "
+                f"letter {g.score}/100 ({g.metrics.get('words')} words), resume "
+                f"{meta.get('resume_playbook', '-')}/100, {meta.get('resume_pages', '?')} page"
+                + ("" if g.passed else f" | {g.feedback(2)}")
+            )
+    typer.echo(f"{rows} package(s) audited against {PLAYBOOK_VERSION}; {failing} need work.")
