@@ -141,7 +141,7 @@ def fact_key(f: FactIn) -> str:
 
 # ================================================================== parsing
 def parse_markdown(text: str) -> dict[str, Any]:
-    """A simple, documented Markdown layout (see ``docs/PROFILE.md``)::
+    """A simple, documented Markdown layout (example: ``examples/profile/profile.example.md``)::
 
     # Full Name
     email: you@example.com

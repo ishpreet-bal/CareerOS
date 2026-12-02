@@ -1,0 +1,41 @@
+# M10 TEMPLATE - not loaded by CareerOS. Real model profiles for the Anthropic adapter.
+#
+# To use (only after the M10 approval in docs/CONNECTING.md):
+#   1. Copy these entries into config/models.yaml.
+#   2. Re-check every price on the provider's pricing page and set `verified_at` to that
+#      date. The prices below are list prices as published on 2026-11-03 (per million
+#      tokens) and are NOT verified for your account.
+#   3. Set `enabled: true` only for the models your approval record names.
+# Tiers map to the router's tiers: 1 = strongest, 3 = cheapest. Nothing else changes.
+
+models:
+  - id: claude-tier1
+    provider: anthropic
+    provider_model: claude-opus-5-5
+    tier: 1
+    capabilities: [reasoning, long_context, json, planning, review]
+    context_window: 1000000
+    effort_levels: [low, medium, high, max]
+    pricing: {input_per_mtok: 4.00, output_per_mtok: 20.00, simulated: false, verified_at: null}
+    enabled: false
+
+  - id: claude-tier2
+    provider: anthropic
+    provider_model: claude-sonnet-5-5
+    tier: 2
+    capabilities: [reasoning, json, planning, review]
+    context_window: 1000000
+    effort_levels: [low, medium, high]
+    pricing: {input_per_mtok: 2.00, output_per_mtok: 10.00, simulated: false, verified_at: null}
+    enabled: false
+
+  - id: claude-tier3
+    provider: anthropic
+    provider_model: claude-haiku-5-5
+    tier: 3
+    capabilities: [json, classification, extraction]
+    context_window: 1000000
+    effort_levels: [low, medium]
+    # Haiku 5.5 list price for prompts up to 100K tokens ($0.50 / $2.50 beyond).
+    pricing: {input_per_mtok: 0.10, output_per_mtok: 0.50, simulated: false, verified_at: null}
+    enabled: false

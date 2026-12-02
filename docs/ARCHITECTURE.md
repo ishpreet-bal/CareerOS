@@ -1,6 +1,6 @@
 # CareerOS — Architecture & Implementation Plan (v3)
 
-Status: **APPROVED (with amendments in §0).** M0–M3 implemented, plus Phase A (§17) and Phase B (§18) audit fixes; M4+ await approval.
+Status: **APPROVED (with amendments in §0).** M0–M9 implemented and tested offline, with Phase A/B and hardening C1–C8 (§17–19); M10 scaffolded but locked (§20). What remains needs your input: `docs/CONNECTING.md`.
 Nothing is deployed, purchased or configured against a paid service.
 
 ---
@@ -941,13 +941,13 @@ one starts. All milestones through M9 run entirely on mock, scripted or manual a
 | **M1** | Core and data | Typed config loader (models/routing/eligibility config templates, mock-only), storage abstraction (§9.2), SQLite + migration runner, full schema (§10), domain models and repositories, synthetic fixtures, `careeros init/status/config` | Schema created; repository round-trip tests pass; data dir can't be inside the repo; unknown work authorization is the default; task state survives closing and reopening the database |
 | **M2** | Model layer, routing, cost, Career Manager (A8) | Provider-neutral adapter protocol; `mock` and `scripted` adapters (capability, cost, latency, malformed/invalid/timeout/rate-limit/low-confidence outcomes); offline-only registry and per-call safety gate; gateway with token/cost ledger; hierarchical budgets with reservations; accepted-result cache; complexity estimator; quality-adjusted router with history; decision table; playbooks + model-assisted planning; independent review; replanning; approval requests; checkpoint-based recovery; cost/quality report; `demo/resume/report/approvals/approve` CLI | **Done.** 141 tests; real execution proven impossible (§15.6) |
 | **M3** | Bounded concurrent execution (A10) + priority policy (A9) | Dispatcher with bounded worker pool (default 3), atomic claims, per-thread connections, lease heartbeats, lease-based multi-worker recovery, atomic two-phase budget reservations (task/objective/session/month), idempotent model calls with in-flight/abandoned accounting, budget-contention requeue, worker-error retries, prerequisite failure/cancellation handling; downgrade policy with user-approved downgrades | **Done.** 174 tests incl. deterministic concurrency, contention, crash and recovery tests (§16) |
-| **M4** | Manager hardening and evaluation | Golden-set simulation harness with many seeded runs, routing-prior calibration report, exploration policy, richer definition-of-done checks, optional manual AI bridge (A5) | Calibration and cost/quality reports over ≥100 simulated objectives |
-| **M5** | Profile | Import profile from YAML/Markdown into `profile_facts`; writing samples; stylometric style profile; `careeros profile show/validate` | Your real profile loads; facts are citable; style vector is computed |
-| **M6** | Discovery and eligibility | **First: ADR verifying each source's current endpoints, rate limits and terms (A4).** Then Greenhouse/Lever/Ashby public board clients + manual URL/paste import; normalize, dedupe, filter; job analysis; configurable eligibility rules with `needs_user_confirmation` | Fixture-based tests pass; live fetch only after the ADR and the environment network allowlist are approved. No LinkedIn or Indeed scraping |
-| **M7** | Research and matching | Bounded employer research with caching and freshness; TF-IDF/rule matching; shortlist report | Repeated research on the same company costs $0; ranked shortlist produced |
-| **M8** | Documents and quality | Resume tailoring, cover letters, application answers, truthfulness checker, rubric reviewer, style scoring, document rendering | Golden tests: 0 unsupported claims; style distance reported; drafts produced via mock or manual bridge |
-| **M9** | Tracking and reporting | Application lifecycle + events, deadlines, outcome analytics, cost/quality dashboard (static HTML/CLI), encrypted local `snapshot/restore` (never committed, A2) | End-to-end mock run from discovery → package → tracked application |
-| **M10** | Real providers (**only with explicit approval**) | Implement chosen adapter(s), verified pricing, approval record, small budget, kill switch, contract tests vs mock | Not started unless you authorize a provider, a budget cap and an expiry in writing |
+| **M4** ✅ | Manager hardening and evaluation | Golden-set simulation harness with many seeded runs, routing-prior calibration report, exploration policy, richer definition-of-done checks, optional manual AI bridge (A5) | Calibration and cost/quality reports over ≥100 simulated objectives |
+| **M5** ✅ | Profile | Import profile from YAML/Markdown into `profile_facts`; writing samples; stylometric style profile; `careeros profile show/validate` | Your real profile loads; facts are citable; style vector is computed |
+| **M6** ✅ | Discovery and eligibility | **First: ADR verifying each source's current endpoints, rate limits and terms (A4).** Then Greenhouse/Lever/Ashby public board clients + manual URL/paste import; normalize, dedupe, filter; job analysis; configurable eligibility rules with `needs_user_confirmation` | Fixture-based tests pass; live fetch only after the ADR and the environment network allowlist are approved. No LinkedIn or Indeed scraping |
+| **M7** ✅ | Research and matching | Bounded employer research with caching and freshness; TF-IDF/rule matching; shortlist report | Repeated research on the same company costs $0; ranked shortlist produced |
+| **M8** ✅ | Documents and quality | Resume tailoring, cover letters, application answers, truthfulness checker, rubric reviewer, style scoring, document rendering | Golden tests: 0 unsupported claims; style distance reported; drafts produced via mock or manual bridge |
+| **M9** ✅ | Tracking and reporting | Application lifecycle + events, deadlines, outcome analytics, cost/quality dashboard (static HTML/CLI), encrypted local `snapshot/restore` (never committed, A2) | End-to-end mock run from discovery → package → tracked application |
+| **M10** (scaffolded, locked) | Real providers (**only with explicit approval**) | Implement chosen adapter(s), verified pricing, approval record, small budget, kill switch, contract tests vs mock | Not started unless you authorize a provider, a budget cap and an expiry in writing |
 
 ---
 
@@ -1645,3 +1645,36 @@ adjusted to include or exclude the review explicitly; the `budget` demo scenario
 CLI test were re-sized from $0.15 to $0.18 so that only the critical step asks for budget
 as before; a cached payload carries no simulated hidden quality, so the mock reviewer is
 given the result's own confidence as its hint (simulation only).
+
+---
+
+## 20. M4–M10 implementation notes (2026-12-02)
+
+All of this runs offline at $0 with synthetic data; nothing contacts a network or a paid
+service unless you enable it (`docs/CONNECTING.md`).
+
+### 20.1 Module map
+
+| Milestone | Modules | Notes |
+|---|---|---|
+| C8 | `manager.py` (dispatcher), `tests/test_hardening_c8.py` | Failure-injection on every worker-failure path; a failure while *recording* a worker error leaves the task leased for recovery instead of crashing the run; T1/T3 timing tests made event-driven |
+| M4 | `evaluation/harness.py`, `routing/router.py` (`_explore`), `careeros eval` | Seeded runs in a throwaway database; per-playbook success/cost/quality; prior calibration (Brier, weighted error, best-fit `tier_skill`); exploration opt-in (`routing.exploration_enabled`), only low/normal priority, only among options meeting floor and budget, deterministic per (task, attempt). Sample: `docs/examples/evaluation-120.md` |
+| M5 | `profile/importer.py`, `profile/style.py`, migration 0009 | Facts keyed by stable `fact_key`, updated in place on re-import (ids stay citable), retired not deleted; work authorization imported only if `confirmed_by_user`; stylometric profile from writing samples |
+| M6 | `discovery/{sources,normalize,analysis,eligibility,service}.py`, ADR 0009 | Parsers are pure and fixture-tested; `OfflineFetcher` default; `HttpFetcher` only with `discovery.allow_network`, only the three verified hosts, per-host rate limit; manual import; eligibility verdicts never guess (unknown -> `needs_user_confirmation`) |
+| M7 | `matching/{scorer,shortlist}.py`, `research/service.py`, `playbooks/company_research.yaml` | Explainable weighted score (components stored); research runs through the manager under the factual-evidence policy and is cached per company for `limits.research.freshness_days` |
+| M8 | `documents/{truthfulness,builder,workers,service}.py`, `playbooks/prepare_application.yaml` | Deterministic baseline (facts verbatim) and model path; rules T1–T5; violations become retry feedback; final re-check before storing; documents versioned; exports under `<data dir>/exports/` |
+| M9 | `tracking/{lifecycle,dashboard,snapshot}.py` | Validated transitions (`submitted` only when you record it); deadlines; funnel analytics; escaped static HTML; AES-256-GCM + scrypt snapshots of database and blobs |
+| M10 | `llm/real/{anthropic_adapter,approval}.py`, `config/models.real.example.yaml`, `careeros real` | Adapter uses the official SDK (optional extra) with SDK retries disabled; `offline=False`, so the registry and safety gate refuse it; approval record + kill switch + readiness check. Opening the locks is the reviewed change listed in `docs/CONNECTING.md` §4 |
+
+### 20.2 Things to know
+
+1. **Objective inputs carry profile facts** for document objectives (`prepare_application`):
+   they are stored in the `objectives` table of the same local database. Treat that
+   database as personal (it already holds the profile).
+2. **Workers can pass simulator hints** (`ModelRequest.simulation`) through the manager;
+   real adapters ignore them. The mock uses them to produce fact-grounded drafts and,
+   below a quality threshold, a fabricated claim the checker must catch.
+3. **The no-network guard** (`tests/test_no_real_execution.py`) now names the only files
+   allowed network or SDK imports: the job-board client and the M10 adapter.
+4. **Manual AI bridge (A5)** is not built; it remains an optional future capability.
+

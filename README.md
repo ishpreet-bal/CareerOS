@@ -2,62 +2,66 @@
 
 Local-first AI career intelligence and internship application agent.
 Design: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+**What is left for you to connect: [`docs/CONNECTING.md`](docs/CONNECTING.md).**
 
-**Current status: M0–M3.** Configuration, storage and data models; the provider-neutral
-model layer with mock adapters; adaptive model/effort routing with a priority-based downgrade
-policy; simulated cost and budget controls; the Career Manager (playbooks, planning, review,
-retries, escalation, approvals); and bounded concurrent execution (default 3 workers) with
-atomic budget reservations and crash recovery. All model calls are simulated.
+**Current status: M0–M9 built and tested offline; M10 (real models) scaffolded, locked.**
+
+| Milestone | What you get |
+|---|---|
+| M0–M3 + hardening C1–C8 | Config, storage, schema; provider-neutral model layer with mock adapters; adaptive routing and budgets; the Career Manager (playbooks, planning, review, retries, escalation, approvals); bounded concurrent execution with crash recovery, fencing, graceful shutdown, durable backups |
+| M4 | Seeded simulation harness over 100+ objectives, cost/quality report, routing-prior calibration, opt-in exploration (`careeros eval`) |
+| M5 | Profile import from YAML/Markdown into citable facts, writing samples, stylometric style profile (`careeros profile …`) |
+| M6 | Greenhouse / Lever / Ashby board clients (network **off** by default, ADR 0009), manual import, normalization, deterministic job analysis, eligibility rules that never guess (`careeros jobs …`) |
+| M7 | Explainable TF-IDF/rule matching, ranked shortlist, cached employer research (`careeros jobs match`, `careeros shortlist`, `careeros jobs research`) |
+| M8 | Tailored resume, cover letter and answers; every statement must cite your facts (truthfulness rules T1–T5); style distance; Markdown exports (`careeros apply prepare`) |
+| M9 | Application lifecycle and events, deadlines, outcome analytics, static HTML dashboard, encrypted snapshots (`careeros app …`, `careeros dashboard`, `careeros snapshot …`) |
+| M10 | Claude adapter, approval record, readiness check — **inactive** until you approve (`careeros real check`) |
 
 ## Safety defaults
 
-- **Mock execution only.** The config loader rejects `mode: real`, any enabled non-mock
-  model provider, and any non-zero real-money budget. Only offline adapters exist, and a
-  safety gate re-checks every call.
+- **Simulated models only.** Real model calls are blocked by four independent locks until
+  the M10 approval (provider, models, budget cap, expiry) — see `docs/CONNECTING.md`.
+- **No network by default.** The only network client (public job boards) is off until you
+  enable it and allow its hosts.
 - **No personal data in git.** Data lives outside the repository
-  (`~/.local/share/careeros/<dataset_kind>` or `$CAREEROS_DATA_DIR`). CareerOS refuses to
-  create a data directory inside any git working tree. All committed fixtures are synthetic.
-- **No eligibility assumptions.** Work authorization defaults to `unknown` and only you can
-  set it.
+  (`~/.local/share/careeros/<dataset_kind>` or `$CAREEROS_DATA_DIR`); CareerOS refuses to
+  put its database, backups, snapshots or a personal profile inside a git working tree.
+  All committed fixtures are synthetic.
+- **No eligibility assumptions.** Work authorization defaults to `unknown`; only you set it.
+- **Never submits anything.** CareerOS prepares packages; you review and submit.
+- **No invented claims.** Documents may only state what your profile facts say.
 
-## Quick start (cloud session or any machine with Python 3.12+)
+## Quick start (Python 3.12+)
 
 ```bash
 uv venv .venv --python 3.12
-```
-
-```bash
 uv pip install --python .venv/bin/python -e ".[dev]"
+export CAREEROS_DATA_DIR=/tmp/careeros-demo      # throwaway, synthetic
+.venv/bin/careeros init
 ```
+
+End-to-end with the synthetic example profile and saved job-board responses:
 
 ```bash
-.venv/bin/careeros config validate
+C=.venv/bin/careeros
+$C profile import examples/profile/profile.example.yaml
+$C jobs discover --from-dir examples/boards \
+   --board "greenhouse:examplarai:Examplar AI" --board "lever:widgetdevices:Widget Devices" \
+   --board "ashby:quantumleaf:QuantumLeaf"
+$C jobs assess          # eligibility (unknown work authorization -> needs_user_confirmation)
+$C jobs match           # deterministic scores
+$C shortlist
+$C jobs research 1      # employer research from the posting (mock model; cached afterwards)
+$C apply prepare 1      # fact-checked resume, letter, answers (mock models)
+$C apply prepare 1 --deterministic   # same, with no model at all
+$C app update 1 submitted            # after YOU submitted it
+$C app stats && $C dashboard
 ```
 
-```bash
-.venv/bin/careeros init --synthetic
-```
-
-```bash
-.venv/bin/careeros status
-```
-
-Run an offline demonstration (synthetic data, mock models, simulated costs):
-
-```bash
-.venv/bin/careeros demo --scenario escalation
-```
-
-Scenarios: `standard`, `escalation`, `budget`, `interrupt`, `novel`. Related commands:
-`careeros approvals`, `careeros approve <id> --usd <simulated amount>` (or
-`--accept-downgrade`), `careeros resume <objective>` (add `--force-recover` only when no other
-CareerOS process is running), `careeros report <objective>`.
-
-Use a throwaway location for experiments:
-
-```bash
-CAREEROS_DATA_DIR=/tmp/careeros-demo .venv/bin/careeros init --synthetic
-```
+Manager demos and tools: `careeros demo --scenario standard|escalation|budget|interrupt|novel`,
+`careeros approvals`, `careeros approve <id> --usd <simulated>`, `careeros resume <objective>`,
+`careeros report <objective>`, `careeros eval --objectives 100`, `careeros backup`,
+`careeros snapshot create --to <file>`.
 
 ## Checks
 
@@ -65,27 +69,30 @@ CAREEROS_DATA_DIR=/tmp/careeros-demo .venv/bin/careeros init --synthetic
 make check
 ```
 
-That runs `ruff check`, `ruff format --check`, `mypy --strict` and `pytest`. GitHub Actions
+Runs `ruff check`, `ruff format --check`, `mypy --strict` and `pytest`. GitHub Actions
 (`.github/workflows/ci.yml`) runs the same steps on pushes and pull requests.
 
 ## Layout
 
 ```
-config/            YAML templates (execution, storage, budgets, limits, eligibility, models,
-                   routing) and demonstration playbooks
+config/            YAML: execution, storage, budgets, limits, discovery, eligibility, models,
+                   routing; playbooks/; models.real.example.yaml (M10 template, not loaded)
+examples/          synthetic profile + saved job-board responses (for demos and tests)
 src/careeros/
-  core/            config loader, SQLite wrapper, migration runner, migrations/
-  storage/         data-dir guard, PersonalDataStore / BlobStore interfaces + local backends
-  domain/          pydantic models and operational repositories
-  llm/             provider-neutral model interface, offline adapters, safety gate, gateway
-  routing/         complexity estimation, model + effort router, outcome history
-  cost/            pricing, budgets, cost/quality report
-  cache/           cache of accepted results
+  core/            config loader, SQLite wrapper, migrations/, backup
+  storage/         data-dir guard, PersonalDataStore / BlobStore + local backends
+  domain/          pydantic models and repositories
+  llm/             provider-neutral interface, offline adapters, safety gate, gateway;
+                   real/ = M10 scaffold (inactive)
+  routing/ cost/ cache/ orchestration/ manager/ quality/   the Career Manager stack
   workers/         worker contracts and generic workers
-  manager/         Career Manager, plans/playbooks, decision table
-  simulation.py    offline demo scenarios
+  profile/         profile import, validation, stylometrics            (M5)
+  discovery/       job-board clients, normalization, analysis, eligibility (M6)
+  matching/ research/                                                  (M7)
+  documents/       builders, truthfulness checker, document workers     (M8)
+  tracking/        lifecycle, analytics, dashboard, encrypted snapshots (M9)
+  evaluation/      simulation harness and calibration                   (M4)
   cli/             `careeros` command
-  synthetic.py     fictional development dataset
 tests/             unit and integration tests (synthetic data only)
-docs/              architecture and decision records
+docs/              architecture, decisions (ADRs), audits, CONNECTING.md, examples
 ```

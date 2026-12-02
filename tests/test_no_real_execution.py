@@ -38,8 +38,10 @@ FORBIDDEN_IMPORTS = {
     "aiohttp",
     "google.generativeai",
 }
-#: Vendor SDKs are never imported anywhere.
+#: Vendor SDKs are never imported anywhere, except by the one M10 adapter module below
+#: (which is unregistrable: offline=False is refused by the registry and safety gate).
 VENDOR_SDKS = {"anthropic", "openai", "google.generativeai"}
+SDK_MODULES = {"src/careeros/llm/real/anthropic_adapter.py": {"anthropic"}}
 #: The only modules allowed to do network I/O, each behind its own off-by-default gate:
 #: the public job-board client (ADR 0009: ``discovery.allow_network``). Adding a file here
 #: is a reviewed decision, not a convenience.
@@ -200,7 +202,8 @@ def test_every_recorded_call_is_simulated(ctx: AppContext) -> None:
 def test_source_has_no_network_or_vendor_sdk_imports() -> None:
     offenders = []
     for path in (REPO_ROOT / "src" / "careeros").rglob("*.py"):
-        allowed = NETWORK_MODULES.get(str(path.relative_to(REPO_ROOT)), set()) - VENDOR_SDKS
+        rel = str(path.relative_to(REPO_ROOT))
+        allowed = (NETWORK_MODULES.get(rel, set()) - VENDOR_SDKS) | SDK_MODULES.get(rel, set())
         tree = ast.parse(path.read_text())
         for node in ast.walk(tree):
             names = []
@@ -233,3 +236,15 @@ def test_only_offline_adapters_exist() -> None:
         "mock.py",
         "scripted.py",
     ]
+
+
+def test_m10_adapter_exists_but_cannot_be_registered_or_called(cfg: AppConfig) -> None:
+    from careeros.llm.real.anthropic_adapter import AnthropicAdapter
+
+    adapter = AnthropicAdapter(client=object())
+    assert adapter.offline is False
+    with pytest.raises(RealExecutionBlockedError):
+        AdapterRegistry().register(adapter)
+    profile = ModelProfile(id="claude-tier1", provider="anthropic", provider_model="x", tier=1)
+    with pytest.raises(RealExecutionBlockedError):
+        check_call_allowed(cfg, profile, adapter)
