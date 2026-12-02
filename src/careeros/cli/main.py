@@ -124,6 +124,29 @@ def shortlist(
         typer.echo(format_shortlist(build(ctx, top=top, include_ineligible=include_ineligible)))
 
 
+@app.command("eval")
+def eval_cmd(
+    objectives: Annotated[int, typer.Option(help="How many simulated objectives.")] = 100,
+    seed: Annotated[int, typer.Option(help="Random seed (reproducible).")] = 0,
+    explore: Annotated[
+        bool, typer.Option("--explore", help="Turn the exploration policy on for this run.")
+    ] = False,
+    out: Annotated[Path | None, typer.Option("--out", help="Write the Markdown report.")] = None,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """Simulation harness + routing calibration (throwaway database; mock models only)."""
+    from careeros.evaluation.harness import run_evaluation
+
+    cfg = _load(config_dir)
+    report = run_evaluation(cfg, objectives=objectives, seed=seed, exploration=explore)
+    text = report.markdown()
+    if out:
+        out.write_text(text, encoding="utf-8")
+        typer.echo(f"Report written: {out}")
+    else:
+        typer.echo(text)
+
+
 @app.command()
 def demo(
     scenario: Annotated[str, typer.Option(help=f"One of: {', '.join(SCENARIOS)}")] = "standard",
