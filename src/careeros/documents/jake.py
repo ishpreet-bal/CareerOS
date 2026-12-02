@@ -11,6 +11,7 @@ bullets until the PDF is one page.
 
 from __future__ import annotations
 
+import itertools
 import re
 import shutil
 import subprocess
@@ -155,22 +156,22 @@ class JakeResume:
         return sum(len(e.bullets) for e in self.experience + self.projects + self.education)
 
     def drop_least_relevant(self) -> bool:
-        """Remove one bullet (least relevant, never an entry's last experience bullet
-        while a lower-value project can go instead). False when nothing can go."""
+        """Remove the least relevant bullet anywhere, keeping at least one bullet per
+        experience/project entry; when none can go, drop the least relevant project.
+        False when nothing can go."""
         candidates: list[tuple[float, Entry, int]] = []
-        for e in self.projects:
-            for i, b in enumerate(e.bullets):
-                candidates.append((b[0] - 0.5, e, i))
-        for e in self.experience:
+        for e in self.experience + self.projects:
             if len(e.bullets) > 1:
                 for i, b in enumerate(e.bullets):
                     candidates.append((b[0], e, i))
-        if not candidates:
-            return False
-        _, entry, idx = min(candidates, key=lambda c: c[0])
-        entry.bullets.pop(idx)
-        self.projects = [p for p in self.projects if p.bullets]
-        return True
+        if candidates:
+            _, entry, idx = min(candidates, key=lambda c: c[0])
+            entry.bullets.pop(idx)
+            return True
+        if len(self.projects) > 1:
+            self.projects.remove(min(self.projects, key=lambda e: e.relevance))
+            return True
+        return False
 
     def render(self) -> str:
         p = self.profile
@@ -239,7 +240,11 @@ def build(
 
     def bullet(f: ProfileFact) -> tuple[float, int, str]:
         assert f.id is not None
-        return (relevance.get(f.id, 0.0), f.id, rewrites.get(f.id, f.description))
+        return (
+            relevance.get(f.id, 0.0),
+            f.id,
+            rewrites.get(f.id) or f.resume_bullet or f.description,
+        )
 
     def loc(fs: list[ProfileFact]) -> str:
         return next((str(f.metrics["location"]) for f in fs if f.metrics.get("location")), "")
@@ -249,7 +254,15 @@ def build(
         head = fs[0]
         degree = re.sub(r"\s*\(in progress\)", "", head.title)
         cw = re.search(r"coursework in (.+?)\.?$", head.description, re.I)
-        items = [(1.0, head.id or 0, f"Relevant coursework: {cw.group(1)}")] if cw else []
+        courses = (
+            [c.strip() for c in re.split(r",\s*(?:and\s+)?|\s+and\s+", cw.group(1))] if cw else []
+        )
+        line = "Coursework:"
+        for c in courses:  # as many as fit on one line
+            if len(line) + len(c) + 2 > 105:
+                break
+            line += (" " if line.endswith(":") else ", ") + c
+        items = [(1.0, head.id or 0, line)] if courses else []
         edu.append(Entry(org, degree, loc(fs), dates(head), items))
     exp = []
     for org, fs in _group([f for f in facts if f.category is FactCategory.EXPERIENCE]).items():
@@ -266,18 +279,37 @@ def build(
     if len(exp) > 3:
         exp = [e for e in exp if e.relevance > 0 or e.dates.endswith("Present")] or exp
     projs = []
+    grouped: dict[str, list[ProfileFact]] = {}
     for f in facts:
         if f.category is FactCategory.PROJECT:
-            e = Entry(f.title, "", "", dates(f), [bullet(f)], tech=list(f.technologies))
-            e.relevance = bullet(f)[0]
-            projs.append(e)
+            grouped.setdefault(f.entry or f.title, []).append(f)
+    for name, fs in grouped.items():
+        # The fact titled like the entry says what the project is: it reads first.
+        lead = next((f.id for f in fs if f.title == name), None)
+        bullets = sorted((bullet(f) for f in fs), key=lambda b: (b[1] != lead, -b[0]))
+        tech: list[str] = []
+        for f in fs:
+            tech += [t for t in f.technologies if t not in tech]
+        starts = sorted(f.start_date or "" for f in fs if f.start_date)
+        last_end = max((f.end_date or "" for f in fs), default="") or None
+        head = fs[0].model_copy(
+            update={"start_date": starts[0] if starts else None, "end_date": last_end}
+        )
+        e = Entry(name, "", "", dates(head), bullets[:3], tech=tech)
+        e.relevance = max(b[0] for b in bullets)
+        projs.append(e)
     projs.sort(key=lambda e: -e.relevance)
     wanted = [t.lower() for t in job_terms]
     rows: dict[str, list[str]] = {}
     for row, cats in SKILL_ROWS.items():
         names = [s.name for s in skills if s.evidence_fact_ids and (s.category or "") in cats]
         names.sort(key=lambda n: wanted.index(n.lower()) if n.lower() in wanted else 99)
-        rows[row] = names
+        kept: list[str] = []
+        for n in names:  # one line per row: most relevant first, ~95 characters
+            if len(", ".join([*kept, n])) + len(row) > 95:
+                break
+            kept.append(n)
+        rows[row] = kept
     return JakeResume(profile, edu, exp, projs[:max_projects], rows)
 
 
@@ -319,10 +351,47 @@ def fit_one_page(resume: JakeResume, out_pdf: Path) -> dict[str, Any]:
     if not pdflatex_available():
         while resume.bullet_count() > 15 and resume.drop_least_relevant():
             pass
-        return {"pdf": None, "pages": None, "dropped_to_fit": 0}
+        return {"pdf": None, "pages": None, "dropped_to_fit": 0, "hanging_lines": []}
     dropped = 0
     pages = compile_pdf(resume.render(), out_pdf)
     while pages > 1 and resume.drop_least_relevant():
         dropped += 1
         pages = compile_pdf(resume.render(), out_pdf)
-    return {"pdf": out_pdf, "pages": pages, "dropped_to_fit": dropped}
+    return {
+        "pdf": out_pdf,
+        "pages": pages,
+        "dropped_to_fit": dropped,
+        "hanging_lines": hanging_lines(out_pdf),
+    }
+
+
+def hanging_lines(pdf: Path) -> list[str]:
+    """Wrapped lines that carry only a word or two (a "widow" under a full line), read
+    from the compiled PDF's word positions. Empty when pdftotext is unavailable."""
+    if shutil.which("pdftotext") is None or not pdf.exists():
+        return []
+    proc = subprocess.run(  # noqa: S603 - fixed binary, our own file
+        ["pdftotext", "-bbox-layout", str(pdf), "-"],  # noqa: S607
+        capture_output=True, text=True, timeout=60, check=False,
+    )  # fmt: skip
+    blocks = re.findall(r"<block[^>]*>(.*?)</block>", proc.stdout, re.S)
+    lines_by_block = []
+    widest = 0.0
+    for b in blocks:
+        lines = []
+        for m in re.finditer(
+            r'<line xMin="([\d.]+)"[^>]*xMax="([\d.]+)"[^>]*>(.*?)</line>', b, re.S
+        ):
+            x0, x1 = float(m.group(1)), float(m.group(2))
+            words = re.findall(r">([^<]+)</word>", m.group(3))
+            lines.append((x0, x1, words))
+            widest = max(widest, x1 - x0)
+        lines_by_block.append(lines)
+    out = []
+    for lines in lines_by_block:
+        for prev, cur in itertools.pairwise(lines):
+            full = (prev[1] - prev[0]) > 0.80 * widest
+            short = (cur[1] - cur[0]) < 0.30 * widest and len(cur[2]) <= 3
+            if full and short:
+                out.append(" ".join(cur[2]))
+    return out

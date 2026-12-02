@@ -157,6 +157,8 @@ class SQLitePersonalStore:
             verified=bool(r["verified"]),
             active=bool(r["active"]),
             fact_key=r["fact_key"],
+            resume_bullet=r["resume_bullet"],
+            entry=r["entry"],
         )
 
     def add_fact(self, fact: ProfileFact) -> ProfileFact:
@@ -165,7 +167,8 @@ class SQLitePersonalStore:
             cur = c.execute(
                 "INSERT INTO profile_facts (category, title, organization, start_date, end_date,"
                 " description, metrics, tags, technologies, source_document_id, verified, active,"
-                " fact_key, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " fact_key, resume_bullet, entry, created_at, updated_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     fact.category.value,
                     fact.title,
@@ -180,6 +183,8 @@ class SQLitePersonalStore:
                     int(fact.verified),
                     int(fact.active),
                     fact.fact_key,
+                    fact.resume_bullet,
+                    fact.entry,
                     now,
                     now,
                 ),
@@ -195,7 +200,8 @@ class SQLitePersonalStore:
             cur = c.execute(
                 "UPDATE profile_facts SET category=?, title=?, organization=?, start_date=?,"
                 " end_date=?, description=?, metrics=?, tags=?, technologies=?,"
-                " source_document_id=?, verified=?, active=?, fact_key=?, updated_at=?"
+                " source_document_id=?, verified=?, active=?, fact_key=?, resume_bullet=?, entry=?,"
+                " updated_at=?"
                 " WHERE id=?",
                 (
                     fact.category.value,
@@ -211,6 +217,8 @@ class SQLitePersonalStore:
                     int(fact.verified),
                     int(fact.active),
                     fact.fact_key,
+                    fact.resume_bullet,
+                    fact.entry,
                     utc_now_iso(),
                     fact.id,
                 ),

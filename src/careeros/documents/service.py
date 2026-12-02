@@ -345,7 +345,7 @@ def prepare_deterministic(ctx: AppContext, job_id: int) -> Package:
     letter, letter_ids = build_letter(
         c["profile"], c["facts"], job.title, company.name, c["analysis"], c["top"], have
     )
-    answers = build_answers(c["facts"], job.title, company.name, c["analysis"])
+    answers = build_answers(c["facts"], job.title, company.name, c["analysis"], c["profile"])
     violations = _check_all(c, resume.bullets(), letter, letter_ids)
     for a in answers:
         violations += _check_all(c, [], str(a["answer"]), a["fact_ids"])
@@ -378,6 +378,11 @@ def application_inputs(c: dict[str, Any]) -> dict[str, Any]:
         "candidate": header_of(c["profile"]),
         **({"research": c["research"]} if c["research"] else {}),
         **({"style_features": c["style"]} if c["style"] else {}),
+        **(
+            {"letter_paragraphs": c["profile"].preferences["letter_paragraphs"]}
+            if c["profile"].preferences.get("letter_paragraphs")
+            else {}
+        ),
     }
 
 
@@ -429,7 +434,7 @@ def collect(ctx: AppContext, job_id: int, objective_id: int) -> Package:
     resume = build_resume(
         c["profile"], c["facts"], c["skills"], c["analysis"], c["top"], rewrites=rewrites
     )
-    answers = build_answers(c["facts"], job.title, company.name, c["analysis"])
+    answers = build_answers(c["facts"], job.title, company.name, c["analysis"], c["profile"])
     return _store(
         ctx,
         c,

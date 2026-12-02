@@ -115,7 +115,16 @@ class CoverLetterWorker:
         hint = 'output.letter = "..." (under 300 words, plain), output.fact_ids = [ids cited]' + (
             f"; match this writing style profile: {json.dumps(style)}" if style else ""
         )
-        return _common(step, "Draft a cover letter for this job.", hint)
+        task = "Draft a cover letter for this job."
+        material = step.params.get("letter_paragraphs")
+        if material:
+            # The candidate's own paragraphs: the voice and the facts to build from.
+            task += (
+                " Build it from the candidate's own paragraphs below: pick the ones that fit"
+                " this posting best, keep their facts and voice, tighten them, and connect"
+                " them to what this posting asks for. Candidate paragraphs: " + json.dumps(material)
+            )
+        return _common(step, task, hint)
 
     def parse(self, step: StepContext, payload: dict[str, Any]) -> WorkerResult:
         result = validate_payload(step, payload)

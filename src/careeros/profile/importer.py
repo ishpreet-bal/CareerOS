@@ -71,6 +71,10 @@ class FactIn(_Strict):
     tags: list[str] = Field(default_factory=list)
     technologies: list[str] = Field(default_factory=list)
     verified: bool = False
+    #: Tight resume line for the same fact (no claim the description does not make).
+    resume_bullet: str | None = None
+    #: Resume heading shared by several facts (e.g. one project, several bullets).
+    entry: str | None = None
 
 
 class SkillIn(_Strict):

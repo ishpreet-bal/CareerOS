@@ -215,6 +215,10 @@ class ProfileFact(_Model):
     active: bool = True
     #: Stable user-chosen key (profile import); re-imports update the fact in place.
     fact_key: str | None = None
+    #: A tight resume line saying the same thing (no new claims); preferred on resumes.
+    resume_bullet: str | None = None
+    #: Heading this fact renders under on a resume (facts sharing it form one entry).
+    entry: str | None = None
 
 
 class Skill(_Model):

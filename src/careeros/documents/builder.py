@@ -8,6 +8,7 @@ same truthfulness checks. Rendering is Markdown (PDF later).
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -228,6 +229,99 @@ def claim_sentence(f: ProfileFact, *, lead: bool = True) -> str:
     return f'My {f.category.value} "{f.title}": {desc}.'
 
 
+THEME_PATTERNS: dict[str, str] = {
+    "ai": r"\b(ai|a\.i\.|ml|machine learning|llms?|genai|generative|agents?|agentic|nlp|"
+    r"deep learning|applied scien|model)",
+    "llm": r"\b(llms?|language models?|genai|generative|nlp|agents?)\b",
+    "embedded": r"\b(embedded|firmware|fpga|asic|hardware|digital design|rtl|verilog|"
+    r"microcontroller|robot|electrical)",
+    "automation": r"\b(automation|business systems|internal tools|workflows?|operations|"
+    r"process|enterprise|it)\b",
+    "data": r"\b(data|analytics|sql|etl|pipeline)",
+    "web": r"\b(front[- ]?end|full[- ]?stack|web|react|next\.js|ui)\b",
+    "mobile": r"\b(mobile|ios|android|react native)\b",
+    "swe": r"\b(software|backend|back-end|developer|platform|infrastructure)",
+}
+INTRO_ORDER = ("ai", "embedded", "automation", "web")
+
+
+SPECIFIC_THEMES = frozenset({"ai", "llm", "embedded", "web", "mobile", "fullstack"})
+_BOILERPLATE = {"listing", "data", "simplifyjobs", "internship", "intern", "terms", "degrees"}
+
+
+def theme_weights(title: str, analysis: dict[str, Any]) -> dict[str, float]:
+    """How strongly a posting is about each theme: the title counts three times as much
+    as skills/keywords, and specific themes (AI, embedded, web) outweigh generic ones."""
+    rest = " ".join(
+        [*analysis.get("required_skills", []), *analysis.get("preferred_skills", []),
+         *[k for k in analysis.get("keywords", []) if k.lower() not in _BOILERPLATE]]
+    ).lower()  # fmt: skip
+    weights: dict[str, float] = {}
+    for theme, rx in THEME_PATTERNS.items():
+        w = 3.0 * bool(re.search(rx, title.lower())) + 1.0 * bool(re.search(rx, rest))
+        if w:
+            weights[theme] = w * (2.0 if theme in SPECIFIC_THEMES else 1.0)
+    if "web" in weights or "mobile" in weights:
+        weights["fullstack"] = max(weights.get("web", 0), weights.get("mobile", 0))
+    return weights
+
+
+def job_themes(title: str, analysis: dict[str, Any]) -> set[str]:
+    return set(theme_weights(title, analysis))
+
+
+def _paragraph_letter(
+    profile: CandidateProfile,
+    facts: list[ProfileFact],
+    job_title: str,
+    company: str,
+    analysis: dict[str, Any],
+) -> tuple[str, list[int]] | None:
+    """Letter from the profile's own paragraphs (preferences.letter_paragraphs), chosen
+    by the posting's themes. None when the profile has none."""
+    paras = profile.preferences.get("letter_paragraphs") or []
+    by_key = {f.fact_key: f for f in facts if f.fact_key}
+    weights = theme_weights(job_title, analysis)
+    themes = set(weights)
+    scored = []
+    for i, para in enumerate(paras):
+        keys = [str(k) for k in para.get("facts", [])]
+        if not para.get("text") or not keys or any(k not in by_key for k in keys):
+            continue
+        overlap = sum(weights.get(str(t), 0.0) for t in para.get("themes", []))
+        scored.append((overlap, -i, para, [by_key[k].id for k in keys]))
+    if not scored:
+        return None
+    scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    chosen = scored[:2]
+    edu = next((f for f in facts if f.category is FactCategory.EDUCATION), None)
+    cited = [fid for *_, ids in chosen for fid in ids if fid] + ([edu.id] if edu and edu.id else [])
+    intros = profile.preferences.get("letter_intros") or {}
+    ranked_themes = sorted((t for t in INTRO_ORDER if t in themes), key=lambda t: -weights[t])
+    intro = next((str(intros[t]) for t in ranked_themes if t in intros), "")
+    opening = f"I'm applying for the {job_title} role at {company}."
+    if edu and edu.organization:
+        degree = re.sub(r"^B\.Eng\.\s*", "", edu.title.replace(" (in progress)", ""))
+        opening += f" I'm a {degree} student at {edu.organization}."
+    if intro:
+        opening += " " + intro
+    site = next(
+        (link for link in profile.links if "linkedin" not in link and "github" not in link), None
+    )
+    closing = f"I'd like to bring that kind of work to {company}."
+    if site:
+        shown = re.sub(r"^https?://(www\.)?", "", site).rstrip("/")
+        closing += f" My resume has the details, and there is more at {shown}."
+    else:
+        closing += " My resume has the details."
+    body = [str(p[2]["text"]).strip() for p in chosen]
+    letter = "\n\n".join(
+        [f"Dear {company} hiring team,", opening, *body, closing,
+         f"Thanks for reading,\n{profile.full_name or ''}".rstrip()]
+    )  # fmt: skip
+    return letter + "\n", cited
+
+
 def build_letter(
     profile: CandidateProfile,
     facts: list[ProfileFact],
@@ -237,9 +331,13 @@ def build_letter(
     top_fact_ids: list[int] | None = None,
     have_terms: list[str] | None = None,
 ) -> tuple[str, list[int]]:
-    """A plain, truthful template letter that also follows the writing rules in
-    ``quality/human_style.py``: names the employer, uses the posting's own terms, varies
-    sentence length, no stock phrases or em dashes. Returns (text, cited fact ids)."""
+    """A truthful template letter that also follows the writing rules in
+    ``quality/human_style.py``. Uses the profile's own letter paragraphs when it has them
+    (picked by the posting's themes); otherwise sentences built from facts. Returns
+    (text, cited fact ids)."""
+    composed = _paragraph_letter(profile, facts, job_title, company, analysis)
+    if composed is not None:
+        return composed
     ranked = sorted(
         (f for f in facts if f.category is not FactCategory.EDUCATION),
         key=lambda f: relevance(f, analysis, top_fact_ids or []),
@@ -279,8 +377,25 @@ def build_letter(
 
 
 def build_answers(
-    facts: list[ProfileFact], job_title: str, company: str, analysis: dict[str, Any]
+    facts: list[ProfileFact],
+    job_title: str,
+    company: str,
+    analysis: dict[str, Any],
+    profile: CandidateProfile | None = None,
 ) -> list[dict[str, Any]]:
+    """Common application questions. With the profile's letter paragraphs, answers reuse
+    the best-fitting ones (your own words); otherwise short fact-based answers."""
+    if profile is not None and profile.preferences.get("letter_paragraphs"):
+        composed = _paragraph_letter(profile, facts, job_title, company, analysis)
+        if composed is not None:
+            letter, cited = composed
+            parts = letter.split("\n\n")
+            intro, body = parts[1], parts[2:-2]
+            return [
+                {"question": DEFAULT_QUESTIONS[0], "answer": " ".join([intro, *body[:1]]),
+                 "fact_ids": cited},
+                {"question": DEFAULT_QUESTIONS[1], "answer": body[-1], "fact_ids": cited},
+            ]  # fmt: skip
     ranked = sorted(
         (f for f in facts if f.category in (FactCategory.PROJECT, FactCategory.EXPERIENCE)),
         key=lambda f: relevance(f, analysis, []),
