@@ -52,7 +52,18 @@ _MONTHS = {
 _DATE = r"(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+)?(20\d\d)"
 
 
+#: Skills that are also everyday words: matched case-sensitively, in their proper form
+#: ("I can extend" is not CAN bus; "Spring 2028" is a term, not the framework).
+_CASED = {
+    "can": r"(?<![\w])CAN(?![\w])",
+    "arm": r"(?<![\w])ARM(?![\w])",
+    "spring": r"(?<![\w])Spring(?![\w])(?!\s*(?:term\s*)?'?\d)",
+}
+
+
 def _skill_pattern(key: str) -> re.Pattern[str]:
+    if key in _CASED:
+        return re.compile(_CASED[key])
     if key in _SPECIAL:
         return re.compile(_SPECIAL[key], re.I)
     return re.compile(r"(?<![\w])" + re.escape(key) + r"(?![\w])", re.I)

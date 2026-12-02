@@ -380,7 +380,14 @@ def prepare_deterministic(ctx: AppContext, job_id: int) -> Package:
     terms = posting_terms(c["analysis"], job.title)
     have = coverage(terms, "", c["facts"], c["skills"]).addable
     letter, letter_ids = build_letter(
-        c["profile"], c["facts"], job.title, company.name, c["analysis"], c["top"], have
+        c["profile"],
+        c["facts"],
+        job.title,
+        company.name,
+        c["analysis"],
+        c["top"],
+        have,
+        posting_text=job.description_raw or "",
     )
     answers = build_answers(c["facts"], job.title, company.name, c["analysis"], c["profile"])
     violations = _check_all(c, resume.bullets(), letter, letter_ids)

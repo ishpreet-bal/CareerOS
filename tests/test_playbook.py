@@ -139,3 +139,32 @@ def test_letter_pdf_fits_one_page(tmp_path: Path) -> None:
     )
     pages = jake.letter_pdf(profile, full_letter(), "December 2, 2026", tmp_path / "l.pdf")
     assert pages == 1
+
+
+def test_availability_names_the_posting_term() -> None:
+    from careeros.documents.builder import availability_sentence, posting_terms_named
+
+    p = CandidateProfile(
+        full_name="T", preferences={"terms": ["Summer 2027", "Fall 2027", "Winter 2028"]}
+    )
+    assert posting_terms_named("Intern - Summer 2027 (Fall '27 ok)") == [
+        "Summer 2027",
+        "Fall 2027",
+    ]
+    one = availability_sentence(p, "Software Intern, Summer 2027")
+    assert "Summer 2027 term" in one and "extend into Fall 2027" in one
+    assert "Winter 2028" not in availability_sentence(p, "Intern (Winter 2028)").split("term")[1]
+    assert "starting Summer 2027" in availability_sentence(p, "Software Intern")
+
+
+def test_letter_pdf_fills_the_page(tmp_path: Path) -> None:
+    if not jake.pdflatex_available():
+        pytest.skip("pdflatex not installed")
+    profile = CandidateProfile(full_name="Test Person", email="t@example.com")
+    out = tmp_path / "l.pdf"
+    assert jake.letter_pdf(profile, full_letter(), "December 2, 2026", out) == 1
+    measured = jake.text_bottom(out)
+    if measured is None:
+        pytest.skip("pdftotext not installed")
+    last, height = measured
+    assert height - last < 1.6 * 72  # text reaches close to the bottom margin (0.8in)

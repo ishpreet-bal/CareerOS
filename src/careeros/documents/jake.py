@@ -314,7 +314,11 @@ def build(
                 break
             kept.append(n)
         rows[row] = kept
-    return JakeResume(profile, edu, exp, projs[:max_projects], rows)
+    shown = projs[:max_projects]
+    if any(not e.dates for e in shown):  # dates on every project or on none
+        for e in shown:
+            e.dates = ""
+    return JakeResume(profile, edu, exp, shown, rows)
 
 
 def _start_key(d: str) -> tuple[int, int]:
@@ -401,20 +405,23 @@ def hanging_lines(pdf: Path) -> list[str]:
     return out
 
 
-LETTER_PREAMBLE = r"""\documentclass[letterpaper,11pt]{article}
+LETTER_PREAMBLE = r"""\documentclass[letterpaper,%(size)s]{article}
 \usepackage[empty]{fullpage}
 \usepackage[hidelinks]{hyperref}
 \usepackage[top=0.8in,bottom=0.8in,left=0.9in,right=0.9in]{geometry}
 \input{glyphtounicode}
 \pdfgentounicode=1
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{9pt}
+\setlength{\parskip}{%(parskip).1fpt}
 \linespread{1.08}
 \pagestyle{empty}
 """
+_LETTER_BOTTOM_IN = 0.8
 
 
-def render_letter(profile: CandidateProfile, letter: str, date: str) -> str:
+def render_letter(
+    profile: CandidateProfile, letter: str, date: str, *, size: str = "11pt", parskip: float = 9.0
+) -> str:
     """The cover letter on one page, under the same name/contact header as the resume."""
     contact = [tex(profile.email)] if profile.email else []
     for link in profile.links:
@@ -423,15 +430,55 @@ def render_letter(profile: CandidateProfile, letter: str, date: str) -> str:
     paras = [p.strip() for p in letter.strip().split("\n\n") if p.strip()]
     body = [tex(p).replace("\n", r" \\ ") for p in paras]
     return "\n".join(
-        [LETTER_PREAMBLE, r"\begin{document}", r"\begin{center}",
+        [LETTER_PREAMBLE % {"size": size, "parskip": parskip}, r"\begin{document}",
+         r"\begin{center}",
          rf"{{\LARGE \textbf{{{tex(profile.full_name or '')}}}}} \\[3pt]",
          r"\small " + r" $|$ ".join(contact), r"\end{center}", r"\vspace{6pt}",
          tex(date), "", *[b + "\n" for b in body], r"\end{document}"]
     )  # fmt: skip
 
 
+def text_bottom(pdf: Path) -> tuple[float, float] | None:
+    """(lowest text baseline, page height) of page 1 in points, from pdftotext."""
+    if shutil.which("pdftotext") is None or not pdf.exists():
+        return None
+    proc = subprocess.run(  # noqa: S603 - fixed binary, our own file
+        ["pdftotext", "-bbox-layout", "-f", "1", "-l", "1", str(pdf), "-"],  # noqa: S607
+        capture_output=True, text=True, timeout=60, check=False,
+    )  # fmt: skip
+    page = re.search(r'<page width="[\d.]+" height="([\d.]+)"', proc.stdout)
+    ys = [float(y) for y in re.findall(r'<line xMin="[\d.]+" yMin="[\d.]+" xMax="[\d.]+" '
+                                       r'yMax="([\d.]+)"', proc.stdout)]  # fmt: skip
+    if not page or not ys:
+        return None
+    return max(ys), float(page.group(1))
+
+
 def letter_pdf(profile: CandidateProfile, letter: str, date: str, out_pdf: Path) -> int | None:
-    """Compile the letter; returns its page count, or None without pdflatex."""
+    """Compile the letter so it fills one page evenly: the largest type size that fits,
+    then the leftover space shared out between the paragraphs (capped, so a short letter
+    is never stretched into big gaps). Returns the page count, or None without pdflatex."""
     if not pdflatex_available():
         return None
-    return compile_pdf(render_letter(profile, letter, date), out_pdf)
+    gaps = letter.strip().count("\n\n") + 2  # paragraphs + header/date
+    pages = 0
+    for size in ("12pt", "11pt", "10pt"):
+        pages = compile_pdf(render_letter(profile, letter, date, size=size), out_pdf)
+        if pages == 1:
+            break
+    else:
+        return pages
+    measured = text_bottom(out_pdf)
+    if measured is None:
+        return pages
+    last, height = measured
+    spare = height - _LETTER_BOTTOM_IN * 72 - last
+    extra = min(max(0.0, spare - 4) / gaps, 14.0)
+    if extra < 1:
+        return pages
+    with tempfile.TemporaryDirectory() as tmp:
+        trial = Path(tmp) / "l.pdf"
+        src = render_letter(profile, letter, date, size=size, parskip=9.0 + extra)
+        if compile_pdf(src, trial) == 1:
+            shutil.copyfile(trial, out_pdf)
+    return 1

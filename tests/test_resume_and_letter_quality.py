@@ -156,3 +156,12 @@ def test_apply_audit_grades_stored_packages(world: AppContext) -> None:
     assert out.exit_code == 0, out.output
     assert f"#{job.id} Firmware Intern" in out.output
     assert "1 package(s) audited against playbook-v1" in out.output
+
+
+def test_project_dates_all_or_none(world: AppContext) -> None:
+    p = world.personal.get_profile()
+    assert p is not None
+    facts = world.personal.list_facts()
+    r = jake.build(p, facts, world.personal.list_skills(), {f.id or 0: 1.0 for f in facts}, [])
+    dated = [bool(e.dates) for e in r.projects]
+    assert all(dated) or not any(dated)

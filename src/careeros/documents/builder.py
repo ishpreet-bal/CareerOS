@@ -270,11 +270,38 @@ def job_themes(title: str, analysis: dict[str, Any]) -> set[str]:
     return set(theme_weights(title, analysis))
 
 
-def _terms_span(profile: CandidateProfile) -> str | None:
+_TERM = re.compile(r"\b(Winter|Spring|Summer|Fall|Autumn)\s*(?:term\s*)?'?(20\d\d|\d\d)\b", re.I)
+
+
+def posting_terms_named(text: str) -> list[str]:
+    """Terms the posting names ("Summer 2027", "Fall '27"), in order, normalised."""
+    out: list[str] = []
+    for season, year in _TERM.findall(text):
+        name = "Fall" if season.lower() == "autumn" else season.capitalize()
+        term = f"{name} {year if len(year) == 4 else '20' + year}"
+        if term not in out:
+            out.append(term)
+    return out
+
+
+def availability_sentence(profile: CandidateProfile, posting_text: str) -> str:
+    """Name the posting's own term when it lists one you can take (more useful to a
+    recruiter than a two-year range); otherwise say when you can start."""
     terms = [str(t) for t in profile.preferences.get("terms") or []]
     if not terms:
-        return None
-    return terms[0] if len(terms) == 1 else f"{terms[0]} through {terms[-1]}"
+        return ""
+    wanted = [t for t in posting_terms_named(posting_text) if t in terms]
+    if wanted:
+        last = terms.index(wanted[-1])
+        nxt = terms[last + 1] if last + 1 < len(terms) else None
+        named = " and ".join(wanted)
+        s = f"I'm available for the {named} term{'s' if len(wanted) > 1 else ''}"
+        return s + (f", and I can extend into {nxt} if a longer placement helps." if nxt else ".")
+    if len(terms) == 1:
+        return f"I'm available for the {terms[0]} term."
+    return (
+        f"I'm available starting {terms[0]}, for any internship or co-op term through {terms[-1]}."
+    )
 
 
 def _paragraph_letter(
@@ -284,13 +311,15 @@ def _paragraph_letter(
     company: str,
     analysis: dict[str, Any],
     *,
+    posting_text: str = "",
     min_words: int = 340,
+    max_words: int = 450,
 ) -> tuple[str, list[int]] | None:
     """A full-page letter (about 350-450 words) from the profile's own material:
 
     1. opening - the role and employer, who you are, why this kind of work;
-    2-3. stories - the paragraphs that best fit the posting's themes (a third is added
-       only while the letter is short of a full page);
+    2-3. stories - the paragraphs that best fit the posting's themes (a third, also
+       relevant, when the page has room for it: content before spacing);
     4. how you work - ``preferences.letter_voice`` (your own words; one paragraph, or
        one per theme with a ``default``);
     5. availability (your terms) and a direct close.
@@ -331,11 +360,11 @@ def _paragraph_letter(
             (raw_voice[t] for t in ranked_themes if t in raw_voice), raw_voice.get("default", "")
         )
     voice = str(raw_voice).strip()
-    span = _terms_span(profile)
+    avail = availability_sentence(profile, f"{job_title}\n{posting_text}")
     site = next(
         (link for link in profile.links if "linkedin" not in link and "github" not in link), None
     )
-    close = f"I'm available for internship and co-op terms from {span}. " if span else ""
+    close = f"{avail} " if avail else ""
     close += f"I'd be glad to talk about how I could help the team at {company}."
     if site:
         shown = re.sub(r"^https?://(www\.)?", "", site).rstrip("/")
@@ -361,6 +390,11 @@ def _paragraph_letter(
         chosen = [*chosen, scored[extra]]
         extra += 1
         letter = assemble(chosen)
+    # Room left on the page goes to another story that fits this posting, not to spacing.
+    if len(chosen) == 2 and len(scored) > 2 and scored[2][0] > 0:
+        longer = assemble([*chosen, scored[2]])
+        if len(longer.split()) <= max_words:
+            chosen, letter = [*chosen, scored[2]], longer
     cited = [fid for *_, ids in chosen for fid in ids if fid] + ([edu.id] if edu and edu.id else [])
     return letter, cited
 
@@ -373,12 +407,15 @@ def build_letter(
     analysis: dict[str, Any],
     top_fact_ids: list[int] | None = None,
     have_terms: list[str] | None = None,
+    posting_text: str = "",
 ) -> tuple[str, list[int]]:
     """A truthful template letter that also follows the writing rules in
     ``quality/human_style.py``. Uses the profile's own letter paragraphs when it has them
     (picked by the posting's themes); otherwise sentences built from facts. Returns
     (text, cited fact ids)."""
-    composed = _paragraph_letter(profile, facts, job_title, company, analysis)
+    composed = _paragraph_letter(
+        profile, facts, job_title, company, analysis, posting_text=posting_text
+    )
     if composed is not None:
         return composed
     ranked = sorted(
