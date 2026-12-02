@@ -19,8 +19,9 @@ fails on the baseline passes after the change, and CI is green on the fixing com
 | L12 | Approvals have no expiry or caps | C6 | **Fixed** in C6 (evidence below) |
 | L11 | No factual-accuracy policy | C7 | **Fixed** in C7 (evidence below) |
 | N4 | Cached accepted results skip review (factual policy version) | C7 | **Fixed** in C7 |
-| L6 | Worker-failure/T2 failure paths | C8 | Verified consistent by inspection; failure-injection tests pending |
-| T1 | Timing-sensitive heartbeat test | C8 | Open — brief below |
+| L6 | Worker-failure/T2 failure paths | C8 | **Fixed** in C8: failure-injection tests; a failure while *recording* a worker error no longer stops the run |
+| T1 | Timing-sensitive heartbeat test | C8 | **Fixed** in C8: the provider reply is released by the observed halt (event), with ~27 s of lease left |
+| T3 | `test_backup_while_in_use...` asserted the concurrent writer had written before three fast backups finished (seen once in a full run) | C8 | **Fixed**: backups start after the writer's first committed write |
 | T2 | `test_backup_while_in_use_is_consistent_and_does_not_disturb_workers` (C4) asserted exactly one in-flight call in the snapshot; the second, concurrent step's call can also be in flight (seen on CI run #14) | C5 | **Fixed**: asserts the snapshot's consistency instead (every in-flight call has exactly its own held reservation); 10/10 under CPU load |
 
 ## C1 evidence (`523c227`, CI run #8 green: lint, type-check and full test job)
@@ -205,6 +206,23 @@ duplicate calls or checks; migration.
 
 Verification: full suite 684 passed; `ruff check`, `ruff format --check`, `mypy` clean;
 coverage 96% (`quality/factual.py` 98%, manager 94%, mock adapter 97%).
+
+## C8 evidence
+
+`tests/test_hardening_c8.py` injects an unexpected exception at each point of an attempt:
+inside the adapter (an adapter bug, contained by the gateway), after the model reply was
+settled (fault hook), before any call (a prompt-building bug, once and permanently), and
+a failure of `_worker_failed` itself (a database error while recording the worker error).
+Invariants checked every time: the run is not crashed, other workers are unaffected, no
+reservation stays held, no call stays in flight, one `worker_error` decision is recorded,
+retries are bounded by `max_attempts`. The double-fault case left the dispatcher raising
+on the baseline; now the task stays leased (nothing half-written) and lease recovery
+resumes it in a later run.
+
+T1: the heartbeat test now releases the blocked provider reply when the halt is observed
+(an event) and uses a 30 s lease with a 27.5 s margin, so "halted at the 2.5 s boundary,
+reply settled while the lease is still valid" no longer races wall time; the assertions
+(including `2.4 <= elapsed < 4.0` and the call status `ok`) are unchanged.
 
 ## N5 — requirements carried into C5
 

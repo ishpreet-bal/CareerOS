@@ -482,9 +482,12 @@ def test_renewal_retries_are_bounded_and_transient_errors_recover(ctx: AppContex
 def test_heartbeat_failure_halts_workers_before_their_lease_expires(
     ctx: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # lease 4 s, heartbeat 0.05 s, margin 1.5 s -> halt after 2.5 s without renewal.
+    # lease 30 s, heartbeat 0.05 s, margin 27.5 s -> halt after 2.5 s without renewal.
+    # T1 (C8): the provider reply is released by the halt itself (an event), not by a wall
+    # clock racing the lease, so "reply after halt, before expiry" holds under any load:
+    # the reply arrives right after the 2.5 s halt with ~27 s of lease left.
     ctx.config = with_limits(
-        ctx.config, lease_seconds=4, heartbeat_seconds=0.05, lease_safety_margin_seconds=1.5
+        ctx.config, lease_seconds=30, heartbeat_seconds=0.05, lease_safety_margin_seconds=27.5
     )
     monkeypatch.setattr(CareerManager, "_renew_leases", lambda self, db, s, st: False)
     lib = PlaybookLibrary(
@@ -513,11 +516,20 @@ def test_heartbeat_failure_halts_workers_before_their_lease_expires(
             )
         ]
     )
-    slow = BlockingAdapter({"m"}, timeout=3.0)  # replies at ~3 s: after halt, before expiry
+    slow = BlockingAdapter({"m"}, timeout=25.0)
     m = CareerManager(ctx, adapter=slow, playbooks=lib)
     oid = submit(m, "hb")
+
+    def release_on_halt() -> None:  # reply only once the halt has been observed
+        m._lease_lost.wait(25.0)
+        slow.release.set()
+
+    releaser = threading.Thread(target=release_on_halt, daemon=True)
+    releaser.start()
     t0 = time.monotonic()
     summary = m.run(oid)
+    releaser.join(5)
+    assert m._lease_lost.is_set()
     assert summary.stop_reason == "halted: lease renewal failed"
     assert 2.4 <= time.monotonic() - t0 < 4.0  # halted at the boundary, not at lease expiry
     assert task_by_step(ctx, oid, "after")["status"] == "pending"  # nothing new dispatched

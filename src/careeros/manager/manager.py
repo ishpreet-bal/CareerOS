@@ -966,7 +966,16 @@ class CareerManager:
                         self._log(f"  task {fence.task_id}: ownership lost, worker stopped ({exc})")
                         continue
                     except Exception as exc:  # a worker failure must not stop the others
-                        self._worker_failed(objective_id, fence, exc)
+                        try:
+                            self._worker_failed(objective_id, fence, exc)
+                        except sqlite3.Error as db_exc:
+                            # Recording the failure failed too (audit L6). Leave the task
+                            # leased: nothing was half-written (one transaction), and lease
+                            # recovery resumes the open attempt once this session ends.
+                            self._log(
+                                f"  task {fence.task_id}: worker error ({exc}) could not be"
+                                f" recorded ({db_exc}); left for lease recovery"
+                            )
                         outcome = "error"
                     if outcome == "contention":
                         deferred.add(fence.task_id)

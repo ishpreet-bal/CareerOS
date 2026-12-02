@@ -225,9 +225,14 @@ def test_backup_while_in_use_is_consistent_and_does_not_disturb_workers(
                 sid = c.orchestration.start_session()
                 c.orchestration.end_session(sid, "writer")
                 writes[0] += 1
+                first_write.set()
 
+    first_write = threading.Event()
     w = threading.Thread(target=writer, daemon=True)
     w.start()
+    # Back up only once the concurrent writer is really writing (it could otherwise still
+    # be opening its connection when three quick backups finish: seen in a full run).
+    assert first_write.wait(15)
     try:
         backups = [
             backup_database(ctx.data_dir / DB_FILENAME, tmp_path / f"b{i}.db") for i in range(3)
