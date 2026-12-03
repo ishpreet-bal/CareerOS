@@ -116,3 +116,13 @@ eligibility:
     - id: term
       description: Internship term matches the candidate's availability.
       requirement: term
+
+apply:
+  # Filling and submitting applications (ADR 0012, docs/CONNECTING.md "Applying for you").
+  # allow_network reads Greenhouse/Ashby/Lever forms; allow_submit sends batches you
+  # approved, only with the exact answers you approved.
+  allow_network: false
+  allow_submit: false
+  batch_size: 10
+  max_per_day: 20
+  seconds_between: 60

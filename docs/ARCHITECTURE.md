@@ -50,7 +50,9 @@ here from first principles; nothing is imported.
 3. Mock adapters and simulated costs let the whole system be built and tested for $0.
 4. The Claude Pro / Claude Code subscription is used only for *developing* CareerOS. It is not treated as API access for CareerOS.
 5. Provider-neutral: no vendor or model name is hardcoded outside configuration.
-6. CareerOS never submits an application by itself. It prepares a package, and a person submits it.
+6. CareerOS submits only applications in a batch the person approved, with exactly the
+   approved answers, on Greenhouse, Ashby or Lever (ADR 0012); it never answers a question
+   meant to confirm a person is applying, and never gets past a bot check for you.
 7. No deployment. Everything runs in a cloud dev session (and could later run on any machine with Python).
 
 ---

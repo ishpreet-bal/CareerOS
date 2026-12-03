@@ -208,7 +208,10 @@ def research_cmd(
         typer.echo(f"  unverified: {u}")
 
 
-apply_app = typer.Typer(no_args_is_help=True, help="Prepare application packages (never submits).")
+apply_app = typer.Typer(
+    no_args_is_help=True,
+    help="Prepare packages; fill, review, approve and submit applications (ADR 0012).",
+)
 
 
 @apply_app.command("prepare")
@@ -231,7 +234,7 @@ def prepare_cmd(
         fail(exc)
     typer.echo(
         f"Package for job {pkg.job_id} ({pkg.method}); application {pkg.application_id}"
-        " is ready for YOUR review. CareerOS never submits."
+        " is ready for YOUR review."
     )
     typer.echo(f"  unsupported claims: {pkg.unsupported_claims}")
     if pkg.style_distance is not None:
@@ -383,3 +386,131 @@ def audit_cmd(config_dir: ConfigDirOpt = None) -> None:
                 + ("" if g.passed else f" | {g.feedback(2)}")
             )
     typer.echo(f"{rows} package(s) audited against {PLAYBOOK_VERSION}; {failing} need work.")
+
+
+# --------------------------------------------------------------------------- applying
+
+
+@apply_app.command("fill")
+def fill_cmd(
+    job_ids: Annotated[list[int] | None, typer.Argument(help="Jobs (default: next batch).")] = None,
+    limit: Annotated[int | None, typer.Option(help="Batch size (default: config).")] = None,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """Read each job's application form and answer every question; writes a review page.
+    Nothing is sent: approve the batch, then `careeros apply submit`."""
+    from careeros.apply import batch as B
+    from careeros.documents.service import prepare_deterministic, prepare_with_models
+
+    cfg = load(config_dir)
+    if not cfg.apply.allow_network:
+        fail(CareerOSError("Reading application forms is off: set apply.allow_network: true."))
+    try:
+        with open_context(cfg) as ctx:
+            ids = job_ids or B.candidates(ctx, limit or cfg.apply.batch_size)
+            if not ids:
+                fail(CareerOSError("No prepared packages on Greenhouse/Ashby/Lever to fill."))
+            real = cfg.execution.mode == "real"
+
+            def prepare(jid: int) -> None:
+                if real:
+                    try:
+                        prepare_with_models(ctx, jid)
+                        return
+                    except CareerOSError as exc:
+                        typer.echo(f"  #{jid}: model drafting unavailable ({str(exc)[:80]}...);"
+                                   " using the no-model draft.")  # fmt: skip
+                prepare_deterministic(ctx, jid)
+
+            batch = B.fill(ctx, ids, prepare=prepare)
+            _print_batch(batch, B.batch_dir(ctx, batch.id))
+    except CareerOSError as exc:
+        fail(exc)
+
+
+def _print_batch(batch: object, folder: Path) -> None:
+    from careeros.apply.batch import Batch
+
+    assert isinstance(batch, Batch)
+    for i in batch.items:
+        typer.echo(f"  {i.state:<13} #{i.job_id} {i.title[:50]} - {i.company[:24]}"
+                   + (f"  ({i.note})" if i.note else ""))  # fmt: skip
+        for a in i.missing():
+            opts = f"  [{' / '.join(a.options[:6])}]" if a.options else ""
+            typer.echo(f"      ? {a.label[:90]}{opts}")
+    typer.echo(f"Review page: {folder / 'review.html'}")
+    typer.echo(f"Batch: {batch.id}")
+
+
+@apply_app.command("answer")
+def answer_cmd(
+    question: Annotated[str, typer.Argument(help="The question, as shown (or part of it).")],
+    answer: Annotated[str, typer.Argument(help="Your answer (yes/no, an option, or text).")],
+    batch_id: Annotated[str | None, typer.Option("--batch")] = None,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """Answer a question CareerOS couldn't; it is remembered for every later form."""
+    from careeros.apply import batch as B
+
+    cfg = load(config_dir)
+    try:
+        with open_context(cfg) as ctx:
+            batch = B.load(ctx, batch_id)
+            asked = {a.label for i in batch.items for a in i.missing()}
+            matches = [q for q in asked if question.lower() in q.lower()] or [question]
+            for q in matches:
+                B.remember(ctx, q, answer)
+            batch = B.refresh(ctx, batch)
+            typer.echo(f"Saved for {len(matches)} question(s).")
+            _print_batch(batch, B.batch_dir(ctx, batch.id))
+    except CareerOSError as exc:
+        fail(exc)
+
+
+@apply_app.command("approve")
+def approve_cmd(
+    batch_id: Annotated[str | None, typer.Argument()] = None,
+    skip: Annotated[list[int] | None, typer.Option(help="Job ids to leave out.")] = None,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """Approve the batch as shown on its review page (binds to the exact answers)."""
+    from careeros.apply import batch as B
+
+    cfg = load(config_dir)
+    try:
+        with open_context(cfg) as ctx:
+            batch = B.refresh(ctx, B.load(ctx, batch_id))
+            done = B.approve(ctx, batch, skip=skip or [])
+            waiting = [i for i in batch.items if i.state == B.NEEDS_YOU]
+            typer.echo(f"Approved {len(done)} application(s) in {batch.id}.")
+            if waiting:
+                typer.echo(f"{len(waiting)} still need your answers (not approved).")
+            typer.echo("Send them with: careeros apply submit")
+    except CareerOSError as exc:
+        fail(exc)
+
+
+@apply_app.command("submit")
+def submit_cmd(
+    batch_id: Annotated[str | None, typer.Argument()] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Fill each form and screenshot it; never send.")
+    ] = False,
+    job: Annotated[list[int] | None, typer.Option(help="Only these job ids.")] = None,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """Send the approved applications in a batch (or fill them only, with --dry-run)."""
+    from careeros.apply import batch as B
+
+    cfg = load(config_dir)
+    try:
+        with open_context(cfg) as ctx:
+            batch = B.load(ctx, batch_id)
+            results = B.submit(ctx, batch, dry_run=dry_run, only=job or None)
+            if not results:
+                typer.echo("Nothing approved to send. Run `careeros apply approve` first.")
+            for item, detail in results:
+                typer.echo(f"  {item.state:<13} #{item.job_id} {item.title[:50]}: {detail}")
+            typer.echo(f"Evidence and review page: {B.batch_dir(ctx, batch.id)}")
+    except CareerOSError as exc:
+        fail(exc)

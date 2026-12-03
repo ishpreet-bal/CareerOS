@@ -1,7 +1,7 @@
 """Application lifecycle, deadlines and outcome analytics (M9).
 
-CareerOS never submits: ``submitted`` is recorded only when YOU say you submitted
-(``careeros app update <id> submitted``). Transitions are validated against
+``submitted`` is recorded when you say you submitted (``careeros app update <id>
+submitted``) or when CareerOS sent an application from a batch you approved (ADR 0012). Transitions are validated against
 ``TRANSITIONS``; every change is an ``application_events`` row.
 """
 

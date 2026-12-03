@@ -29,7 +29,9 @@ Design: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
   put its database, backups, snapshots or a personal profile inside a git working tree.
   All committed fixtures are synthetic.
 - **No eligibility assumptions.** Work authorization defaults to `unknown`; only you set it.
-- **Never submits anything.** CareerOS prepares packages; you review and submit.
+- **Submits only what you approved.** CareerOS fills Greenhouse, Ashby and Lever forms,
+  shows every answer on one review page per batch, and sends only the batch you approve,
+  exactly as approved (ADR 0012). Everything else gets an apply kit for you.
 - **No invented claims.** Documents may only state what your profile facts say.
 
 ## Quick start (Python 3.12+)
@@ -61,6 +63,10 @@ $C jobs research 1      # employer research from the posting (mock model; cached
 $C apply prepare 1      # fact-checked resume, letter, answers (mock models)
 $C apply prepare 1 --deterministic   # same, with no model at all
 $C apply audit          # grade every package against the resume/letter playbook
+$C apply fill           # read the next batch of forms and answer them; writes a review page
+$C apply answer "SAT" "Not applicable"   # answer a question once; remembered
+$C apply approve        # approve the batch exactly as shown
+$C apply submit         # send it (or --dry-run: fill and screenshot only)
 $C app update 1 submitted            # after YOU submitted it
 $C app stats && $C dashboard
 ```

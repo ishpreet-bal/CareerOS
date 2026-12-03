@@ -136,6 +136,28 @@ Emergency stop: `touch <data dir>/KILL` (blocks the next call). Back to simulate
 `execution.mode: mock`, remove `allow_real_models`/`real_models` and set
 `real_monthly_usd: 0.0` in `config/careeros.yaml`.
 
+## 5. Applying for you (ADR 0012)
+
+CareerOS fills Greenhouse, Ashby and Lever application forms and submits the batches you
+approve. Other systems (Workday, company sites) keep the apply kit in each package.
+
+1. **Standing answers** - fill `preferences.application` in your private profile (phone,
+   address, city, work authorization and sponsorship for CA/US, graduation, in-person,
+   full-time-after, demographic choices) and re-import it. Anything left null is asked the
+   first time a form needs it.
+2. **Network** - the environment must allow `job-boards.greenhouse.io`,
+   `boards.greenhouse.io`, `job-boards.cdn.greenhouse.io`,
+   `api-geocode-earth-proxy.greenhouse.io`, `jobs.ashbyhq.com`, `cdn.ashbyprd.com`,
+   `jobs.lever.co` and the reCAPTCHA/hCaptcha hosts those forms load.
+3. **Browser** - `pip install -e '.[apply]'`, then `playwright install chromium` (not needed
+   where a Chromium is already installed).
+4. **Config** - `apply.allow_network: true` to read forms; `apply.allow_submit: true` to
+   send approved batches. Limits: `max_per_day`, `seconds_between`.
+5. **Each batch** - `careeros apply fill` -> open `review.html` -> `careeros apply answer
+   "<question>" "<answer>"` for anything marked NEEDS YOUR ANSWER -> `careeros apply
+   approve` -> `careeros apply submit` (try `--dry-run` first: it fills each form and
+   screenshots it without sending). Create `<data dir>/apply/STOP` to halt submitting.
+
 ## Not built (optional, by design)
 
 * **Manual AI bridge** (amendment A5: optional future capability) — copying prompts into a

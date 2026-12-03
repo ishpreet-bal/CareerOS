@@ -431,6 +431,28 @@ class DiscoveryConfig(_Strict):
     boards: tuple[BoardConfig, ...] = ()
 
 
+class ApplyConfig(_Strict):
+    """Filling and submitting applications (ADR 0012). Both switches are OFF by default.
+
+    ``allow_network`` lets CareerOS read application forms from Greenhouse, Ashby and
+    Lever. ``allow_submit`` lets ``careeros apply submit`` send applications - only ones
+    in a batch you approved, only while the answers are exactly what you approved, never
+    with an unanswered required question, and never past a bot check (it stops and hands
+    that application to you)."""
+
+    allow_network: bool = False
+    allow_submit: bool = False
+    #: Applications per batch (one review page).
+    batch_size: int = Field(default=10, ge=1, le=50)
+    #: Hard cap on submissions per day, across batches.
+    max_per_day: int = Field(default=20, ge=1, le=100)
+    #: Pause between two submissions, so the boards see a person's pace.
+    seconds_between: int = Field(default=60, ge=10, le=3600)
+    #: Chromium to drive; empty = Playwright's own, else any installed Chromium found.
+    browser_path: str | None = None
+    headless: bool = True
+
+
 class AppConfig(_Strict):
     execution: ExecutionConfig = ExecutionConfig()
     storage: StorageConfig = StorageConfig()
@@ -441,6 +463,7 @@ class AppConfig(_Strict):
     routing: RoutingConfig = RoutingConfig()
     approvals: ApprovalsConfig = ApprovalsConfig()
     discovery: DiscoveryConfig = DiscoveryConfig()
+    apply: ApplyConfig = ApplyConfig()
     config_dir: Path | None = None
 
     def approval_limits(self) -> ApprovalLimits:

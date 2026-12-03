@@ -139,6 +139,6 @@ def test_apply_cli(world: AppContext) -> None:
     r = CliRunner()
     res = r.invoke(app, ["apply", "prepare", "1", "--deterministic"])
     assert res.exit_code == 0, res.output
-    assert "never submits" in res.output and "unsupported claims: 0" in res.output
+    assert "ready for YOUR review" in res.output and "unsupported claims: 0" in res.output
     res = r.invoke(app, ["apply", "prepare", "1"])
     assert res.exit_code == 0, res.output

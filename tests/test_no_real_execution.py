@@ -43,9 +43,14 @@ FORBIDDEN_IMPORTS = {
 VENDOR_SDKS = {"anthropic", "openai", "google.generativeai"}
 SDK_MODULES = {"src/careeros/llm/real/anthropic_adapter.py": {"anthropic"}}
 #: The only modules allowed to do network I/O, each behind its own off-by-default gate:
-#: the public job-board client (ADR 0009: ``discovery.allow_network``). Adding a file here
-#: is a reviewed decision, not a convenience.
-NETWORK_MODULES = {"src/careeros/discovery/sources.py": {"urllib.request"}}
+#: the public job-board client (ADR 0009: ``discovery.allow_network``) and the
+#: application-form reader (ADR 0012: ``apply.allow_network``; submitting also needs
+#: ``apply.allow_submit`` and an approved batch). Adding a file here is a reviewed
+#: decision, not a convenience.
+NETWORK_MODULES = {
+    "src/careeros/discovery/sources.py": {"urllib.request"},
+    "src/careeros/apply/forms.py": {"urllib.request"},
+}
 
 
 class FakeRealAdapter:
@@ -224,6 +229,9 @@ def test_network_modules_are_gated_off_by_default() -> None:
     from careeros.discovery.sources import NetworkDisabledError, OfflineFetcher, make_fetcher
 
     assert DiscoveryConfig().allow_network is False
+    from careeros.core.config import ApplyConfig
+
+    assert ApplyConfig().allow_network is False and ApplyConfig().allow_submit is False
     assert isinstance(make_fetcher(DiscoveryConfig()), OfflineFetcher)
     with pytest.raises(NetworkDisabledError):
         OfflineFetcher().get_json(None)  # type: ignore[arg-type]

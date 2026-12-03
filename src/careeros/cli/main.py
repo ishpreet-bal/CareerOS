@@ -138,7 +138,7 @@ def run_pipeline(
     config_dir: ConfigDirOpt = None,
 ) -> None:
     """The whole pipeline: discover -> eligibility -> match -> tailor packages for the top
-    matches -> dashboard. Never submits: each package has an apply kit for you."""
+    matches -> dashboard. Submits nothing by itself: `careeros apply fill` / `approve` / `submit` (ADR 0012)."""
     from careeros.discovery.service import assess_all, discover
     from careeros.discovery.sources import make_fetcher
     from careeros.documents.service import prepare_deterministic, prepare_with_models
