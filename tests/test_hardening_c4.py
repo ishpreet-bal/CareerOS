@@ -216,7 +216,7 @@ def test_backup_while_in_use_is_consistent_and_does_not_disturb_workers(
     hold = Hold()
     t, out = _run_in_thread(ctx, oid, hold, 2)
     assert hold.entered.wait(15)
-    stop = threading.Event()
+    stop, writing = threading.Event(), threading.Event()
     writes = [0]
 
     def writer() -> None:  # concurrent committed writes from another connection
@@ -225,9 +225,11 @@ def test_backup_while_in_use_is_consistent_and_does_not_disturb_workers(
                 sid = c.orchestration.start_session()
                 c.orchestration.end_session(sid, "writer")
                 writes[0] += 1
+                writing.set()
 
     w = threading.Thread(target=writer, daemon=True)
     w.start()
+    assert writing.wait(15)  # backups start only once the writer is committing
     try:
         backups = [
             backup_database(ctx.data_dir / DB_FILENAME, tmp_path / f"b{i}.db") for i in range(3)

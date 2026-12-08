@@ -21,6 +21,8 @@ fails on the baseline passes after the change, and CI is green on the fixing com
 | N4 | Cached accepted results skip review (factual policy version) | C7 | **Fixed** in C7 |
 | L6 | Worker-failure/T2 failure paths | C8 | Verified consistent by inspection; failure-injection tests pending |
 | T1 | Timing-sensitive heartbeat test | C8 | Open — brief below |
+| N7 | Factual statements in the prose but missing from the claims list were not checked (found in the C7 review) | C7 follow-up | **Fixed**: `unlisted_claims` review contract, `factual-v2` |
+| T3 | `test_backup_while_in_use...` could take its backups before the concurrent writer committed (1 in 15) | C7 follow-up | **Fixed**: the test waits for the writer's first commit; 15/15 |
 | T2 | `test_backup_while_in_use_is_consistent_and_does_not_disturb_workers` (C4) asserted exactly one in-flight call in the snapshot; the second, concurrent step's call can also be in flight (seen on CI run #14) | C5 | **Fixed**: asserts the snapshot's consistency instead (every in-flight call has exactly its own held reservation); 10/10 under CPU load |
 
 ## C1 evidence (`523c227`, CI run #8 green: lint, type-check and full test job)

@@ -55,8 +55,9 @@ class Outcome:
     quality: float | None = None  # forced hidden quality for success-like outcomes
     review_verdict: str | None = None  # forced verdict for review requests
     #: Factual behaviour (audit L11): for an author, which claims/evidence to produce
-    #: (see ``_claims``); for a factual reviewer, ``omit`` (no per-claim verdicts) or
-    #: ``lax`` (every claim judged supported).
+    #: (see ``_claims``; ``unlisted`` adds an unlisted fact to the prose); for a factual
+    #: reviewer, ``omit`` (no per-claim verdicts or unlisted list), ``lax`` (every claim
+    #: judged supported, nothing unlisted) or ``blind`` (misses unlisted statements).
     facts: str | None = None
 
 
@@ -197,6 +198,11 @@ class MockAdapter:
                 claims, evidence = _claims(
                     dict(request.simulation["factual_sources"]), outcome.facts or "ok"
                 )
+                # ``unlisted`` adds to the prose a factual statement not among the claims.
+                if outcome.facts == "unlisted":
+                    first = next((n for n, v in output.items() if isinstance(v, str)), None)
+                    if first is not None:
+                        output[first] += " The employer has 10000 employees."
         payload: dict[str, Any] = {
             "output": output,
             "confidence": round(confidence, 3),
@@ -231,6 +237,7 @@ class MockAdapter:
         factual = request.simulation.get("factual_review")
         if factual is not None and outcome.facts != "omit":
             out["claim_verdicts"] = _judge_claims(factual, lax=outcome.facts == "lax")
+            out["unlisted_claims"] = [] if outcome.facts in ("lax", "blind") else _unlisted(factual)
         return out
 
     @staticmethod
@@ -334,6 +341,23 @@ def _claims(
         }
     )
     return claims, evidence
+
+
+def _unlisted(subject: dict[str, Any]) -> list[dict[str, Any]]:
+    """Simulated reviewer reading the whole result: a sentence of the deliverable that
+    states a figure (a whole number of two or more digits, not part of a decimal) not
+    found in any listed claim is a factual statement missing from the claims list."""
+    claim_text = " ".join(str(c.get("text", "")) for c in subject.get("claims", []))
+    found = []
+    output = subject.get("result", {}).get("output", {})
+    for name, value in output.items():
+        texts = value if isinstance(value, list) else [value]
+        for text in texts:
+            for sentence in re.split(r"(?<=[.!?])\s+", str(text)):
+                figures = re.findall(r"(?<![\d.])\d{2,}(?!\d|\.\d)", sentence)
+                if figures and not all(f in claim_text for f in figures):
+                    found.append({"text": sentence.strip(), "field": name})
+    return found
 
 
 def _judge_claims(subject: dict[str, Any], *, lax: bool) -> list[dict[str, Any]]:

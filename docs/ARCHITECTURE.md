@@ -1645,3 +1645,17 @@ adjusted to include or exclude the review explicitly; the `budget` demo scenario
 CLI test were re-sized from $0.15 to $0.18 so that only the critical step asks for budget
 as before; a cached payload carries no simulated hidden quality, so the mock reviewer is
 given the result's own confidence as its hint (simulation only).
+
+**Follow-up: facts stated only in the prose (`factual-v2`).** The reviewer is now given the
+whole result (output, claims, evidence, assumptions, open questions; not internal
+metrics) and must also return `unlisted_claims` - every material factual statement in the
+deliverable that is not represented in its claims (an empty list if none). A review
+without that list breaks the contract (escalate); any entry forces a revision whatever the
+overall verdict, with feedback telling the author to list the statement (verified with
+evidence, or labelled) or remove it. The findings are stored with the review in
+`result_checks.details`, through the same fenced, one-row-per-result path. The policy
+version moved to `factual-v2`: reviews recorded under v1 are never reused and cannot
+satisfy the acceptance gate, and the changed system prompt changes cache keys. The
+residual risk is pinned by a test: a reviewer that misses an unlisted statement lets it
+through - the checks enforce the contract, not the reviewer's diligence, so a real
+reviewer must be calibrated before relying on it.

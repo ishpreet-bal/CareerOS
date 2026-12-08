@@ -51,5 +51,7 @@ required review could therefore be accepted from the cache with no review at all
   support the claim; that judgement is the reviewer's, and in this build the reviewer is a
   simulated model. With real providers the reviewer's reliability must be calibrated
   (synthetic evaluation set with labelled fabrications) before relying on it.
-- Claim extraction relies on the author listing its claims; prose that states facts not
-  listed as claims is a residual risk the reviewer must catch.
+- Claim extraction relies on the author listing its claims. Since `factual-v2` the
+  reviewer reads the whole result and must report every factual statement missing from
+  the claims (`unlisted_claims`); any finding forces revision. A reviewer that misses one
+  remains the residual risk (pinned by a test), to be measured by calibration.

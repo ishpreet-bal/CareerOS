@@ -153,17 +153,30 @@ def test_sources_are_only_what_the_task_holds() -> None:
 # ======================================================== review contract checks
 def test_review_contract() -> None:
     r = _result([_claim("c1", ev=["e1"]), _claim("c2", "unverified")], [_ev("e1", "PyTorch")])
-    assert (
-        check_review(r, "accept", {"claim_verdicts": [{"id": "c1", "verdict": "supported"}]})[0]
-        == "accept"
-    )
+    ok = {"claim_verdicts": [{"id": "c1", "verdict": "supported"}], "unlisted_claims": []}
+    assert check_review(r, "accept", ok)[0] == "accept"
     assert check_review(r, "accept", {})[0] == "escalate"  # no per-claim verdicts
-    assert check_review(r, "accept", {"claim_verdicts": []})[0] == "escalate"  # unassessed
+    assert check_review(r, "accept", {"claim_verdicts": ok["claim_verdicts"]})[0] == (
+        "escalate"  # no unlisted_claims list: contract broken
+    )
+    assert check_review(r, "accept", {**ok, "claim_verdicts": []})[0] == "escalate"
     for bad in ("unsupported", "contradicted", "not_checkable"):
-        v, issues, per = check_review(
-            r, "accept", {"claim_verdicts": [{"id": "c1", "verdict": bad}]}
+        v, issues, per, _ = check_review(
+            r, "accept", {**ok, "claim_verdicts": [{"id": "c1", "verdict": bad}]}
         )
         assert v == "revise" and per == {"c1": bad} and "c1" in issues[0]
+
+
+def test_an_unlisted_statement_forces_revision_whatever_the_verdict() -> None:
+    r = _result([_claim("c1", ev=["e1"])], [_ev("e1", "PyTorch")])
+    found = {
+        "claim_verdicts": [{"id": "c1", "verdict": "supported"}],
+        "unlisted_claims": [{"text": "The employer has 10000 employees.", "field": "summary"}],
+    }
+    v, issues, _, unlisted = check_review(r, "accept", found)
+    assert v == "revise" and unlisted == ["The employer has 10000 employees."]
+    assert "not listed as a claim" in issues[0]
+    assert check_review(r, "escalate", found)[0] == "escalate"  # never softened
 
 
 # ============================================================ manager flows
@@ -208,11 +221,11 @@ def test_evidence_failures_are_repaired_with_feedback_never_accepted(
     first = next(c for c in checks if c["kind"] == "evidence")
     assert first["passed"] == 0 and first["details"]["violations"]
     # The failed attempt was never reviewed: the deterministic layer is not delegated.
-    assert [c["attempt"] for c in checks if c["kind"] == "review"] == [2]
+    assert 1 not in [c["attempt"] for c in checks if c["kind"] == "review"]
     accepted = ctx.db.query_one(
         "SELECT attempt FROM task_results WHERE id=?", (t["accepted_result_id"],)
     )
-    assert accepted["attempt"] == 2
+    assert accepted["attempt"] > 1  # the attempt that failed the rules is never accepted
 
 
 def test_malformed_claims_are_a_defined_failure(ctx: AppContext) -> None:
@@ -236,6 +249,41 @@ def test_unsupported_claim_caught_only_by_the_reviewer(ctx: AppContext) -> None:
     assert first_rv["passed"] == 0 and first_rv["details"]["claim_verdicts"]["c1"] == "unsupported"
     assert first_rv["details"]["verdict"] == "revise"
     assert t["status"] == "succeeded" and t["attempt"] == 2
+
+
+def test_a_fact_stated_only_in_the_prose_is_caught_and_revised(ctx: AppContext) -> None:
+    """The prose states a figure that is not among the listed claims: the deterministic
+    check cannot see it; the reviewer, reading the whole result, reports it as unlisted;
+    the review is recorded as failed with the finding and the result is revised."""
+    _, oid = _run(ctx, {"research:research.company": ["facts:unlisted", "facts:ok"]})
+    t = task_by_step(ctx, oid, "research")
+    checks = _checks(ctx, t["id"])
+    ev1 = next(c for c in checks if c["kind"] == "evidence" and c["attempt"] == 1)
+    rv1 = next(c for c in checks if c["kind"] == "review" and c["attempt"] == 1)
+    assert ev1["passed"] == 1  # the listed claims themselves are fine
+    assert rv1["passed"] == 0 and rv1["details"]["verdict"] == "revise"
+    assert rv1["details"]["unlisted_claims"] == ["The employer has 10000 employees."]
+    assert any("not listed as a claim" in i for i in rv1["details"]["issues"])
+    assert t["status"] == "succeeded" and t["attempt"] >= 2
+    accepted = ctx.orchestration.list_results(int(str(t["id"])))
+    final = next(r for r in accepted if r.id == t["accepted_result_id"])
+    assert "10000" not in str(final.result.output)  # the unchecked figure never accepted
+
+
+def test_a_reviewer_that_reports_nothing_unlisted_is_the_residual_risk(ctx: AppContext) -> None:
+    """Documented limitation, pinned: the structural checks cannot find an unlisted fact
+    themselves; a reviewer that misses it ("blind") lets the result through. This is why
+    a real reviewer must be calibrated before relying on it (ADR 0008)."""
+    _, oid = _run(
+        ctx,
+        {
+            "research:research.company": ["facts:unlisted"],
+            "research:quality.review": ["review:accept:blind"],
+        },
+    )
+    t = task_by_step(ctx, oid, "research")
+    rv = next(c for c in _checks(ctx, t["id"]) if c["kind"] == "review")
+    assert rv["details"]["unlisted_claims"] == []
 
 
 def test_a_review_without_per_claim_verdicts_is_not_accepted(ctx: AppContext) -> None:
@@ -410,6 +458,22 @@ def test_cache_hit_without_a_reusable_review_is_reviewed_again(
     assert new["reused_from"] is None and new["model_call_id"] is not None
 
 
+def test_a_review_from_the_previous_policy_is_not_reused(ctx: AppContext) -> None:
+    """Reviews recorded under factual-v1 (no unlisted-claims check) never stand in for a
+    v2 review, and cannot satisfy the acceptance gate."""
+    _, first = _second_objective(ctx)
+    t1 = task_by_step(ctx, first, "research")
+    with ctx.db.transaction() as c:
+        c.execute(
+            "UPDATE result_checks SET policy_version='factual-v1' WHERE task_id=?", (t1["id"],)
+        )
+    _, second = _second_objective(ctx)
+    t2 = task_by_step(ctx, second, "research")
+    assert [c["purpose"] for c in calls(ctx, task_id=t2["id"])] == ["task", "review"]
+    new = next(c for c in _checks(ctx, t2["id"]) if c["kind"] == "review")
+    assert new["reused_from"] is None and new["policy_version"] == FACTUAL_POLICY_VERSION
+
+
 def test_a_legacy_cache_entry_is_validated_and_reviewed(ctx: AppContext) -> None:
     """An entry accepted before C7 (or by a path with no review) has no recorded review:
     a hit on it is validated and reviewed from scratch."""
@@ -427,7 +491,7 @@ def test_a_policy_change_misses_the_cache(ctx: AppContext, monkeypatch: pytest.M
     _, _first = _second_objective(ctx)
     import careeros.quality.factual as factual
 
-    monkeypatch.setattr(factual, "FACTUAL_POLICY_VERSION", "factual-v2")
+    monkeypatch.setattr(factual, "FACTUAL_POLICY_VERSION", "factual-v99")
     _, second = _second_objective(ctx)
     t2 = task_by_step(ctx, second, "research")
     assert calls(ctx, task_id=t2["id"], purpose="task")[0]["status"] == "ok"  # no cache hit

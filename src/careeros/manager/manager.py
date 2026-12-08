@@ -2203,23 +2203,25 @@ class CareerManager:
             prompt=(
                 f"Review this deliverable for '{spec.title}'. Criteria: specific, "
                 f"supported by evidence, matches instructions.\nInstructions: "
-                f"{spec.instructions}\nDeliverable: {json.dumps(result.output)}"
+                f"{spec.instructions}\nDeliverable: "
                 + (
-                    "\nFactual review: for every claim with status 'verified', judge whether its"
-                    " cited evidence quotes really support it, using only the sources below;"
-                    " return claim_verdicts as [{id, verdict}] with verdict supported,"
-                    " unsupported, contradicted or not_checkable."
-                    f"\nClaims: {to_json([c.model_dump(mode='json') for c in result.claims])}"
-                    f"\nEvidence: {to_json([e.model_dump(mode='json') for e in result.evidence])}"
+                    # The whole result once: output, claims, evidence and every other field.
+                    to_json(result.model_dump(mode="json", exclude={"metrics"}))
+                    + "\nFactual review: for every claim with status 'verified', judge whether"
+                    " its cited evidence quotes really support it, using only the sources"
+                    " below; return claim_verdicts as [{id, verdict}] (supported, unsupported,"
+                    " contradicted or not_checkable), and unlisted_claims as [{text, field}]:"
+                    " every material factual statement in the deliverable not represented in"
+                    " its claims (empty list if none)."
                     f"\nSources: {to_json(sources)}"
                     if factual
-                    else ""
+                    else json.dumps(result.output)
                 )
             ),
             output_schema=(
                 OutputSchema(
-                    ("verdict", "score", "claim_verdicts"),
-                    {"score": "number", "claim_verdicts": "list"},
+                    ("verdict", "score", "claim_verdicts", "unlisted_claims"),
+                    {"score": "number", "claim_verdicts": "list", "unlisted_claims": "list"},
                     kind="review",
                 )
                 if factual
@@ -2237,6 +2239,7 @@ class CareerManager:
                 **(
                     {
                         "factual_review": {
+                            "result": result.model_dump(mode="json", exclude={"metrics"}),
                             "claims": [c.model_dump(mode="json") for c in result.claims],
                             "evidence": [e.model_dump(mode="json") for e in result.evidence],
                             "sources": sources,
@@ -2282,6 +2285,7 @@ class CareerManager:
         if outcome.status == "late":
             raise OwnershipLostError(f"task {task.id} review: {outcome.error}")
         per_claim: dict[str, str] = {}
+        unlisted: list[str] = []
         if not outcome.ok or outcome.payload is None:
             verdict, score, issues = "escalate", None, [f"review call {outcome.status}"]
         else:
@@ -2292,7 +2296,7 @@ class CareerManager:
             if verdict == "accept" and score < self.config.routing.review_accept_score:
                 verdict = "revise"
             if factual:
-                verdict, factual_issues, per_claim = check_review(result, verdict, out)
+                verdict, factual_issues, per_claim, unlisted = check_review(result, verdict, out)
                 issues = factual_issues + issues
         self._guard()
         with self._owned(fence) as c:
@@ -2312,6 +2316,7 @@ class CareerManager:
                     "score": score,
                     "issues": issues,
                     "claim_verdicts": per_claim,
+                    "unlisted_claims": unlisted,
                     "author_model": author_model,
                 },
                 model_call_id=outcome.call_id,

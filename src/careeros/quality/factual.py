@@ -43,7 +43,7 @@ from careeros.domain.models import ClaimStatus, WorkerResult
 #: Bump when the rules or the review contract change: cached results and recorded reviews
 #: from another version are never reused as validated (see ``cache`` notes in the
 #: architecture, section 19.7).
-FACTUAL_POLICY_VERSION = "factual-v1"
+FACTUAL_POLICY_VERSION = "factual-v2"  # v2: reviewer must report unlisted claims
 #: Version of the generic (non-factual) review contract, for the same reuse rule.
 REVIEW_POLICY_VERSION = "review-v1"
 
@@ -167,27 +167,45 @@ def check_claims(result: WorkerResult, sources: dict[str, str]) -> FactCheck:
 
 def check_review(
     result: WorkerResult, verdict: str, output: dict[str, Any]
-) -> tuple[str, list[str], dict[str, str]]:
+) -> tuple[str, list[str], dict[str, str], list[str]]:
     """Validate a factual review: every verified material claim must have a per-claim
     verdict, and any verdict other than ``supported`` (``unsupported``, ``contradicted``,
     ``not_checkable``) turns the review into a revision request whatever the reviewer's
-    overall verdict. Returns (verdict, issues,
-    per-claim verdicts)."""
+    overall verdict.
+
+    The reviewer must also return ``unlisted_claims``: every material factual statement
+    in the deliverable's text that is not represented in ``claims`` (empty list if none).
+    A missing list breaks the contract (escalate); any entry forces a revision, so a fact
+    stated only in prose can never be accepted unchecked. Returns (verdict, issues,
+    per-claim verdicts, unlisted statements)."""
     must = {c.id for c in result.claims if c.status is ClaimStatus.VERIFIED and c.material}
     raw = output.get("claim_verdicts")
     per: dict[str, str] = {}
     issues: list[str] = []
     if not isinstance(raw, list):
-        return "escalate", ["review did not return claim_verdicts"], per
+        return "escalate", ["review did not return claim_verdicts"], per, []
+    raw_unlisted = output.get("unlisted_claims")
+    if not isinstance(raw_unlisted, list):
+        return "escalate", ["review did not return unlisted_claims"], per, []
+    unlisted = [
+        str(u.get("text") if isinstance(u, dict) else u)
+        for u in raw_unlisted
+        if (u.get("text") if isinstance(u, dict) else u)
+    ]
     for item in raw:
         if isinstance(item, dict) and str(item.get("verdict")) in CLAIM_VERDICTS:
             per[str(item.get("id"))] = str(item["verdict"])
     unassessed = sorted(must - per.keys())
     if unassessed:
-        return "escalate", [f"review did not assess verified claims {unassessed}"], per
+        return "escalate", [f"review did not assess verified claims {unassessed}"], per, unlisted
     # A verified claim must be confirmed as supported; "not_checkable" is not enough.
     bad = sorted(i for i in must if per[i] != "supported")
-    if bad:
-        issues = [f"claim {i} is {per[i]} by its evidence" for i in bad]
-        return ("revise" if verdict in ("accept", "revise") else verdict), issues, per
-    return verdict, issues, per
+    issues = [f"claim {i} is {per[i]} by its evidence" for i in bad]
+    issues += [
+        f"factual statement not listed as a claim: {u!r} - list it (verified with evidence,"
+        " or labelled) or remove it"
+        for u in unlisted
+    ]
+    if issues:
+        return ("revise" if verdict in ("accept", "revise") else verdict), issues, per, unlisted
+    return verdict, issues, per, unlisted
