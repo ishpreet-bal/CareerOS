@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import threading
+import time
+from datetime import datetime, timedelta
 from typing import Any, ClassVar
 
-from careeros.context import AppContext
+from careeros.context import AppContext, open_context_at
+from careeros.core.clock import utc_now
 from careeros.core.config import AppConfig, ModelProfile
 from careeros.domain.models import ObjectiveStatus
 from careeros.llm.adapters.mock import MockAdapter
@@ -91,3 +94,49 @@ def ledger_consistent(ctx: AppContext, objective_id: int) -> tuple[float, float]
 
 def done(ctx: AppContext, objective_id: int) -> bool:
     return ctx.orchestration.get_objective(objective_id).status is ObjectiveStatus.DONE
+
+
+class ManualClock:
+    """A thread-safe clock that only moves when the test says so."""
+
+    def __init__(self) -> None:
+        self._now = utc_now()
+        self._lock = threading.Lock()
+
+    def __call__(self) -> datetime:
+        with self._lock:
+            return self._now
+
+    def advance(self, seconds: float) -> None:
+        with self._lock:
+            self._now += timedelta(seconds=seconds)
+
+
+def start_manager(
+    ctx: AppContext, oid: int, **kw: Any
+) -> tuple[threading.Thread, dict[str, Any], threading.Event]:
+    """Run a manager on its own connection in a thread; ``box['m']`` is the manager."""
+    box: dict[str, Any] = {}
+    ready = threading.Event()
+
+    def target() -> None:
+        try:
+            with open_context_at(ctx.config, ctx.data_dir) as c:
+                box["m"] = CareerManager(c, **kw)
+                ready.set()
+                box["summary"] = box["m"].run(oid)
+        except BaseException as exc:  # surfaced by the test
+            box["error"] = exc
+            ready.set()
+
+    t = threading.Thread(target=target)
+    t.start()
+    assert ready.wait(10)
+    return t, box, box["m"]._lease_lost
+
+
+def wait_for(ev: threading.Event, seconds: float = 10) -> bool:
+    deadline = time.monotonic() + seconds
+    while not ev.is_set() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return ev.is_set()

@@ -39,10 +39,13 @@ from tests.m2_helpers import calls, decisions, task_by_step
 from tests.m3_helpers import GatedAdapter
 from tests.phase_b_helpers import (
     BlockingAdapter,
+    ManualClock,
     done,
     ledger_consistent,
     one_step_book,
+    start_manager,
     submit,
+    wait_for,
     with_limits,
 )
 
@@ -482,9 +485,11 @@ def test_renewal_retries_are_bounded_and_transient_errors_recover(ctx: AppContex
 def test_heartbeat_failure_halts_workers_before_their_lease_expires(
     ctx: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # lease 4 s, heartbeat 0.05 s, margin 1.5 s -> halt after 2.5 s without renewal.
+    # lease 4 s, margin 1.5 s -> halt once 2.5 s pass without renewal. Lease time comes
+    # from a clock the test advances (audit T1): the halt boundary and the reply's
+    # validity are decided by that clock, not by how fast threads are scheduled.
     ctx.config = with_limits(
-        ctx.config, lease_seconds=4, heartbeat_seconds=0.05, lease_safety_margin_seconds=1.5
+        ctx.config, lease_seconds=4, heartbeat_seconds=0.02, lease_safety_margin_seconds=1.5
     )
     monkeypatch.setattr(CareerManager, "_renew_leases", lambda self, db, s, st: False)
     lib = PlaybookLibrary(
@@ -513,13 +518,21 @@ def test_heartbeat_failure_halts_workers_before_their_lease_expires(
             )
         ]
     )
-    slow = BlockingAdapter({"m"}, timeout=3.0)  # replies at ~3 s: after halt, before expiry
-    m = CareerManager(ctx, adapter=slow, playbooks=lib)
-    oid = submit(m, "hb")
-    t0 = time.monotonic()
-    summary = m.run(oid)
+    clock = ManualClock()
+    slow = BlockingAdapter({"m"}, timeout=30)  # replies only when released
+    oid = submit(CareerManager(ctx, playbooks=lib), "hb")
+    t, box, lost = start_manager(ctx, oid, adapter=slow, playbooks=lib, clock=clock)
+    assert slow.entered.wait(10)  # claimed at t=0: lease valid until t=4
+    clock.advance(2.4)
+    time.sleep(0.3)  # many heartbeats at t=2.4: none may halt (not at the boundary yet)
+    assert not lost.is_set()
+    clock.advance(0.1)  # t=2.5: halted at the boundary, not at lease expiry
+    assert wait_for(lost)
+    slow.release.set()  # the reply arrives after the halt but before expiry (t < 4)
+    t.join(30)
+    assert "error" not in box
+    summary = box["summary"]
     assert summary.stop_reason == "halted: lease renewal failed"
-    assert 2.4 <= time.monotonic() - t0 < 4.0  # halted at the boundary, not at lease expiry
     assert task_by_step(ctx, oid, "after")["status"] == "pending"  # nothing new dispatched
     sess = ctx.db.query_one("SELECT * FROM execution_sessions ORDER BY rowid DESC LIMIT 1")
     assert sess["end_reason"] == "halted: lease renewal failed"

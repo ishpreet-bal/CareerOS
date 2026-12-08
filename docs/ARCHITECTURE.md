@@ -1659,3 +1659,11 @@ satisfy the acceptance gate, and the changed system prompt changes cache keys. T
 residual risk is pinned by a test: a reviewer that misses an unlisted statement lets it
 through - the checks enforce the contract, not the reviewer's diligence, so a real
 reviewer must be calibrated before relying on it.
+
+### 19.8 Failure paths (C8)
+
+A database error while recording a worker failure no longer escapes the dispatcher: the
+run stops dispatching, halts the other workers, and ends with `halted: database error while
+recording a worker failure`, leaving the session open so the task's lease must expire before
+recovery takes it over. T2, worker-failure and takeover transactions are each atomic under
+injected errors (`tests/test_hardening_c8.py`). Lease-time tests use an injected clock.

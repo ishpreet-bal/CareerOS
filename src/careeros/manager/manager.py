@@ -854,6 +854,7 @@ class CareerManager:
         stop_reason: str | None = None
         crash: SessionTerminatedError | None = None
         halted = False
+        db_halt = False  # a worker failure could not be recorded (audit L6)
         grace = self.config.limits.shutdown_grace_seconds
         cancel_deadline: float | None = None  # monotonic; set when a shutdown is requested
         unreleased: list[Fence] = []  # stopped workers whose task could not be handed back
@@ -879,6 +880,7 @@ class CareerManager:
                     obj.status is ObjectiveStatus.ACTIVE
                     and crash is None
                     and not halted
+                    and not db_halt
                     and not cancelling
                 )
                 done_now = active and self._done(obj)
@@ -910,6 +912,9 @@ class CareerManager:
                         break
                     if halted:
                         stop_reason = "halted: lease renewal failed"
+                        break
+                    if db_halt:
+                        stop_reason = "halted: database error while recording a worker failure"
                         break
                     if cancelling:
                         stop_reason = f"cancelled: {self._cancel_text()}"
@@ -966,7 +971,19 @@ class CareerManager:
                         self._log(f"  task {fence.task_id}: ownership lost, worker stopped ({exc})")
                         continue
                     except Exception as exc:  # a worker failure must not stop the others
-                        self._worker_failed(objective_id, fence, exc)
+                        try:
+                            self._worker_failed(objective_id, fence, exc)
+                        except sqlite3.Error as db_exc:
+                            # The failure could not be recorded (database unavailable). Do
+                            # not guess: stop dispatching, halt the other workers, and leave
+                            # this task to recovery once its lease expires (audit L6).
+                            self._log(
+                                f"  task {fence.task_id}: worker error could not be recorded "
+                                f"({type(db_exc).__name__}: {db_exc}); halting"
+                            )
+                            unreleased.append(fence)
+                            db_halt = True
+                            self._halt.set()
                         outcome = "error"
                     if outcome == "contention":
                         deferred.add(fence.task_id)

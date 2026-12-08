@@ -19,8 +19,8 @@ fails on the baseline passes after the change, and CI is green on the fixing com
 | L12 | Approvals have no expiry or caps | C6 | **Fixed** in C6 (evidence below) |
 | L11 | No factual-accuracy policy | C7 | **Fixed** in C7 (evidence below) |
 | N4 | Cached accepted results skip review (factual policy version) | C7 | **Fixed** in C7 |
-| L6 | Worker-failure/T2 failure paths | C8 | Verified consistent by inspection; failure-injection tests pending |
-| T1 | Timing-sensitive heartbeat test | C8 | Open — brief below |
+| L6 | Worker-failure/T2 failure paths | C8 | **Fixed** in C8: failure-injection tests; a worker failure that cannot be recorded now halts cleanly instead of crashing the run (evidence below) |
+| T1 | Timing-sensitive heartbeat test | C8 | **Fixed** in C8: lease time driven by a test-controlled clock; same test, same assertions (evidence below) |
 | N7 | Factual statements in the prose but missing from the claims list were not checked (found in the C7 review) | C7 follow-up | **Fixed**: `unlisted_claims` review contract, `factual-v2` |
 | T3 | `test_backup_while_in_use...` could take its backups before the concurrent writer committed (1 in 15) | C7 follow-up | **Fixed**: the test waits for the writer's first commit; 15/15 |
 | T2 | `test_backup_while_in_use_is_consistent_and_does_not_disturb_workers` (C4) asserted exactly one in-flight call in the snapshot; the second, concurrent step's call can also be in flight (seen on CI run #14) | C5 | **Fixed**: asserts the snapshot's consistency instead (every in-flight call has exactly its own held reservation); 10/10 under CPU load |
@@ -237,3 +237,30 @@ under full-suite load during C1 (`'late' == 'ok'`): the blocked provider call re
 CI run #8). C8 will investigate making it deterministic by synchronising on events (e.g.
 release the provider reply when the halt is observed, and drive lease expiry from the test
 clock rather than wall time) **without removing the test or weakening its assertions**.
+
+## C8 evidence
+
+Tests in `tests/test_hardening_c8.py` (failure injection) and the rewritten
+`test_heartbeat_failure_halts_workers_before_their_lease_expires`.
+
+| Path | Injected failure | Test | Observed |
+|---|---|---|---|
+| T2 settle | `settle_in` raises `OperationalError` once | `test_a_database_error_at_t2_abandons_the_call_and_retries_the_task` | T2 rolls back as one transaction; the worker-failure path abandons the call (charged its reservation), retries the task; no held reservation; ledger equals call costs; objective done |
+| `_worker_failed` | the worker raises, and recording the failure raises `OperationalError` | `test_a_worker_failure_that_cannot_be_recorded_halts_and_recovery_finishes` | **Baseline: the exception escaped the dispatcher and crashed the run.** Now: the run stops with `halted: database error while recording a worker failure`, other workers halt, nothing is half-recorded, the session is left open so no one takes over before the lease expires; after expiry recovery finishes the objective with one `recover` decision |
+| Recovery takeover | `abandon_calls_in` raises inside the takeover transaction | `test_a_database_error_during_takeover_leaves_the_task_untouched` | status, owner, attempt and generation unchanged, no `recover` decision; the next run takes over exactly once |
+| Heartbeat | the renewal raises a non-database exception | `test_a_heartbeat_thread_that_dies_halts_the_session` | lease marked lost at once (never silent), run halts, nothing new dispatched, resumable |
+| Lease expiry | reply arrives after expiry on the lease clock | `test_a_reply_after_lease_expiry_is_late_on_the_lease_clock` | call recorded as `late`, never used; no held reservation |
+
+Lock/busy at T2: every connection sets `busy_timeout = 30000`, and transactions start with
+`BEGIN IMMEDIATE`, so lock contention already waits (bounded at 30 s) rather than failing;
+a separate retry loop would add nothing. Any other database error at T2 takes the
+injected-failure path above.
+
+T1: the test now uses a manual clock passed to the manager. The halt boundary
+(`lease - margin = 2.5`) and the validity of the reply at T2 are decided by that clock; the
+provider reply is released only after the halt has been observed. The wall-clock assertion
+`2.4 <= elapsed < 4.0` became two exact checks on the lease clock (no halt at 2.4, halt at
+2.5); every other assertion is unchanged. 10/10 under four busy CPU loops, plus the
+complementary late-reply case above.
+
+**Audit status: all findings closed.**
