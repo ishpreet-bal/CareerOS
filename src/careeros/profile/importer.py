@@ -177,6 +177,21 @@ def validate(parsed: ParsedProfile, *, source: Path | None = None) -> Validation
                 n_facts += 1
     if n_facts == 0:
         v.errors.append("no facts: add education, experience or projects")
+    appl = d.get("application") or {}
+    if not isinstance(appl, dict):
+        v.errors.append("application must be a mapping")
+        appl = {}
+    for i, qa in enumerate(appl.get("answers") or []):
+        if not isinstance(qa, dict) or not qa.get("question") or qa.get("answer") is None:
+            v.errors.append(f"application.answers[{i}] needs question and answer")
+    rp = appl.get("resume_pdf")
+    if rp and not (parsed.base_dir / str(rp)).expanduser().is_file():
+        v.errors.append(f"application.resume_pdf not found: {rp}")
+    if not appl.get("motivation"):
+        v.warnings.append(
+            "application.motivation is empty: cover letters keep a [[PERSONALIZE]] marker "
+            "and cannot be submitted automatically"
+        )
     samples = d.get("writing_samples") or []
     for p in samples if isinstance(samples, list) else []:
         f = (parsed.base_dir / str(p)).expanduser()
@@ -277,7 +292,10 @@ def import_profile(ctx: AppContext, path: Path) -> ImportSummary:
             links=[str(x) for x in prof.get("links") or []],
             education_level=prof.get("education_level"),
             graduation_date=_norm_date(prof.get("graduation_date")),
-            preferences=dict(prof.get("preferences") or {}),
+            preferences={
+                **dict(prof.get("preferences") or {}),
+                "application": _application(d, parsed.base_dir),
+            },
         )
     )
     assert profile.id is not None
@@ -340,8 +358,38 @@ def import_profile(ctx: AppContext, path: Path) -> ImportSummary:
                 " VALUES (?,?,?)",
                 (to_json(build_profile([t for _, t in texts])), to_json(doc_ids), now),
             )
+    from careeros.apply import answers as answer_bank
+
+    for qa in (d.get("application") or {}).get("answers") or []:
+        answer_bank.set_answer(ctx, str(qa["question"]), str(qa["answer"]), source="profile")
     auths = {a.country: a.status.value for a in ctx.personal.list_work_authorizations(profile.id)}
     return ImportSummary(profile.version, len(facts), len(skills), len(texts), auths, val.warnings)
+
+
+_APPLICATION_KEYS = (
+    "motivation",
+    "preferred_name",
+    "pronouns",
+    "country",
+    "current_company",
+    "how_did_you_hear",
+    "earliest_start",
+    "willing_to_relocate",
+    "salary_expectation",
+    "gpa",
+    "field_of_study",
+    "eeo",
+    "resume_pdf",
+)
+
+
+def _application(d: dict[str, Any], base_dir: Path) -> dict[str, Any]:
+    """Answers for application forms, as the user wrote them (never inferred)."""
+    a = dict(d.get("application") or {})
+    out = {k: a[k] for k in _APPLICATION_KEYS if a.get(k) is not None}
+    if out.get("resume_pdf"):
+        out["resume_pdf"] = str((base_dir / str(out["resume_pdf"])).expanduser().resolve())
+    return out
 
 
 def latest_style(ctx: AppContext) -> dict[str, Any] | None:
@@ -407,4 +455,26 @@ skills:
 
 # Plain-text files of your own writing (relative to this file), for style matching.
 writing_samples: []
+
+# Answers for application forms and emails. Only what you write here is used; anything a
+# form asks that is not covered becomes a question for you (`careeros answers pending`).
+application:
+  # Your own words on what you look for; fills the "why" part of cover letters and
+  # emails. Leave empty to write it per application instead.
+  motivation: null
+  country: null                 # e.g. Canada (for "Country" fields)
+  how_did_you_hear: "Company careers page"
+  earliest_start: null          # e.g. "May 2027"
+  willing_to_relocate: null     # true / false
+  salary_expectation: null      # forms asking this stop for you unless set
+  pronouns: null
+  preferred_name: null
+  gpa: null
+  field_of_study: null          # e.g. Computer Engineering
+  # Demographic (EEO) questions are voluntary; CareerOS answers "decline to self-identify"
+  # unless you set them here, e.g. {gender: "Woman"}.
+  eeo: {}
+  resume_pdf: null              # your own resume PDF; default is the tailored one
+  answers: []
+  #  - {question: "Are you fluent in French?", answer: "No"}
 """

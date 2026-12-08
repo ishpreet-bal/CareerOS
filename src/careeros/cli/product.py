@@ -1,5 +1,6 @@
-"""CLI for the application workflow (M4-M9): profile, jobs, shortlist, prepare, apps,
-outreach, bridge, eval. Nothing here submits an application or sends a message."""
+"""CLI for the application workflow: profile, jobs, shortlist, prepare, apps, outreach,
+bridge, eval (M4-M9), and the automation the user turns on (ADR 0010): apply, answers,
+autopilot, mail."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 import yaml
@@ -33,8 +34,15 @@ ConfigDirOpt = Annotated[
 
 profile_app = typer.Typer(no_args_is_help=True, help="Your profile: import, validate, show.")
 jobs_app = typer.Typer(no_args_is_help=True, help="Job postings: add, import, fetch, list.")
-apps_app = typer.Typer(no_args_is_help=True, help="Track applications you submit yourself.")
-outreach_app = typer.Typer(no_args_is_help=True, help="Outreach drafts you send yourself.")
+apps_app = typer.Typer(no_args_is_help=True, help="Track applications.")
+outreach_app = typer.Typer(no_args_is_help=True, help="Outreach drafts, contacts, follow-ups.")
+answers_app = typer.Typer(
+    no_args_is_help=True, help="Your answers to application-form questions (reused)."
+)
+autopilot_app = typer.Typer(
+    no_args_is_help=True, help="Run the whole process: find, prepare, apply, email, follow up."
+)
+mail_app = typer.Typer(no_args_is_help=True, help="Your mailbox connection (SMTP/IMAP).")
 bridge_app = typer.Typer(
     no_args_is_help=True, help="Optional $0 manual AI bridge: export a prompt, import a reply."
 )
@@ -320,8 +328,8 @@ def pipeline_cmd(
         for e in res.errors:
             typer.secho(f"  {e}", fg=typer.colors.YELLOW)
         typer.echo(
-            "Next: review each checklist.md, fill the [[...]] markers, submit and send "
-            "yourself, then record it with `careeros apps status` / `outreach sent`."
+            "Next: review each checklist.md, then `careeros apply <application id>` (fills "
+            "the form for you), or run everything with `careeros autopilot run`."
         )
 
 
@@ -477,9 +485,13 @@ def outreach_contact(
     email: Annotated[str | None, typer.Option()] = None,
     profile_url: Annotated[str | None, typer.Option(help="Recorded only; never fetched.")] = None,
     source: Annotated[str | None, typer.Option(help="Where you found this person.")] = None,
+    connection: Annotated[
+        str | None,
+        typer.Option(help="How you know them, e.g. 'we both studied at X' (alumni emails)."),
+    ] = None,
     config_dir: ConfigDirOpt = None,
 ) -> None:
-    """Record a contact you found yourself."""
+    """Record a contact you found yourself (autopilot emails only contacts with a source)."""
     with _ctx(config_dir) as ctx:
         cid = tracking.add_contact(
             ctx,
@@ -489,6 +501,7 @@ def outreach_contact(
             email=email,
             profile_url=profile_url,
             source=source,
+            connection=connection,
         )
         typer.echo(f"Contact {cid} added.")
 
@@ -549,6 +562,243 @@ def eval_cmd(
     typer.echo(evaluation.format_report(r))
 
 
+# ====================================================================== automation (ADR 0010)
+def _driver_factory(ctx: AppContext, *, headless: bool | None = None) -> Any:
+    from careeros.apply.browser import PlaywrightDriver
+
+    auto = ctx.config.automation
+    return lambda: PlaywrightDriver(
+        headless=auto.headless if headless is None else headless,
+        profile_dir=ctx.data_dir / "browser-profile",
+        executable=auto.browser_executable,
+    )
+
+
+def _mailer_factory(ctx: AppContext) -> Any:
+    from careeros.mail.mailer import SmtpMailer
+
+    profile = ctx.personal.get_profile()
+    return lambda: SmtpMailer.from_env(ctx.config.automation, profile.email if profile else None)
+
+
+def apply_cmd(
+    app_id: int,
+    mode: Annotated[
+        str,
+        typer.Option(help="check (dry run) | fill (you review and submit) | submit (gated)"),
+    ] = "fill",
+    headless: Annotated[bool | None, typer.Option("--headless/--visible")] = None,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """Open the application form in a browser and fill (or, if allowed, submit) it."""
+    from careeros.apply import runner
+
+    if mode not in ("check", "fill", "submit"):
+        raise _fail("mode must be check, fill or submit")
+    with _ctx(config_dir) as ctx:
+        out = runner.run(
+            ctx,
+            app_id,
+            mode,  # type: ignore[arg-type]
+            _driver_factory(ctx, headless=headless),
+            log=typer.echo,
+        )
+        typer.echo(f"Application {app_id}: {out.result}  {out.url or ''}")
+        for f in out.filled:
+            typer.echo(f"  filled  {f['field']}  <- {f['source']}")
+        for q in out.pending_questions:
+            typer.echo(f"  ASK     {q}")
+        for r in out.reasons:
+            typer.echo(f"  - {r}")
+        if out.pending_questions:
+            typer.echo("Answer them once with `careeros answers pending` / `answers set`.")
+        if out.screenshot:
+            typer.echo(f"  screenshot: {out.screenshot}")
+
+
+@apps_app.command("why")
+def apps_why(app_id: int, text: str, config_dir: ConfigDirOpt = None) -> None:
+    """Your own words on why you want this company's job (used in letters and emails)."""
+    from careeros.apply import answers
+
+    with _ctx(config_dir) as ctx:
+        job = ctx.jobs.get(ctx.personal.get_application(app_id).job_id)
+        answers.set_answer(
+            ctx, answers.MOTIVATION_QUESTION, text, scope=f"company:{job.company_id}"
+        )
+        typer.echo("Saved. Re-run `careeros prepare` for this job to use it.")
+
+
+@apps_app.command("attempts")
+def apps_attempts(
+    app_id: Annotated[int | None, typer.Argument()] = None, config_dir: ConfigDirOpt = None
+) -> None:
+    """Browser attempts: what was filled, what was asked, and the result."""
+    from careeros.apply import runner
+
+    with _ctx(config_dir) as ctx:
+        for a in runner.history(ctx, app_id):
+            typer.echo(
+                f"{a['id']:>4} app {a['application_id']} {a['mode']} -> {a['result']} "
+                f"{str(a['finished_at'] or '')[:16]} {a['screenshot_path'] or ''}"
+            )
+
+
+@answers_app.command("pending")
+def answers_pending(config_dir: ConfigDirOpt = None) -> None:
+    """Questions forms asked that CareerOS cannot answer from your profile."""
+    from careeros.apply import answers
+
+    with _ctx(config_dir) as ctx:
+        rows = answers.pending(ctx)
+        if not rows:
+            typer.echo("No open questions.")
+        for q in rows:
+            opts = f"\n      options: {', '.join(q.options[:12])}" if q.options else ""
+            typer.echo(f"{q.id:>4} (seen {q.seen_count}x) {q.question}{opts}")
+        if rows:
+            typer.echo('Answer with: careeros answers set <id> "your answer"')
+
+
+@answers_app.command("set")
+def answers_set(
+    question: Annotated[str, typer.Argument(help="Question id (from pending) or full text.")],
+    answer: str,
+    company: Annotated[str | None, typer.Option(help="Only for this company.")] = None,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """Record your answer; every form asking this question reuses it."""
+    from careeros.apply import answers
+
+    with _ctx(config_dir) as ctx:
+        if question.isdigit() and not company:
+            answers.answer_by_id(ctx, int(question), answer)
+        else:
+            scope = "*"
+            if company:
+                row = ctx.db.query_one("SELECT id FROM companies WHERE name=?", (company,))
+                if row is None:
+                    raise _fail(f"Unknown company {company!r}")
+                scope = f"company:{row['id']}"
+            text = question
+            if question.isdigit():
+                r = ctx.db.query_one("SELECT question FROM answer_bank WHERE id=?", (question,))
+                if r is None:
+                    raise _fail(f"No question {question}")
+                text = r["question"]
+            answers.set_answer(ctx, text, answer, scope=scope)
+        typer.echo("Saved.")
+
+
+@answers_app.command("list")
+def answers_list(config_dir: ConfigDirOpt = None) -> None:
+    from careeros.apply import answers
+
+    with _ctx(config_dir) as ctx:
+        for q in answers.all_answers(ctx):
+            typer.echo(f"{q.id:>4} [{q.scope}] {q.question[:90]}\n      -> {q.answer}")
+
+
+@autopilot_app.command("run")
+def autopilot_run(
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Do everything except submit or send.")
+    ] = False,
+    top: Annotated[int | None, typer.Option()] = None,
+    no_browser: Annotated[bool, typer.Option("--no-browser")] = False,
+    no_email: Annotated[bool, typer.Option("--no-email")] = False,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """Find, prepare, apply, email, follow up; then print what needs you."""
+    from careeros import autopilot
+
+    with _ctx(config_dir) as ctx:
+        if ctx.personal.get_profile() is None:
+            raise _fail("Import your profile first: careeros profile import <file>")
+        rep = autopilot.run(
+            ctx,
+            driver_factory=None if no_browser else _driver_factory(ctx),
+            mailer_factory=None if no_email else _mailer_factory(ctx),
+            dry_run=dry_run,
+            top=top,
+            log=typer.echo,
+        )
+        typer.echo(autopilot.format_report(rep))
+        if rep.report_path:
+            typer.echo(f"\nSaved: {rep.report_path}")
+
+
+@autopilot_app.command("pause")
+def autopilot_pause(config_dir: ConfigDirOpt = None) -> None:
+    """Stop all automatic submitting and sending until you resume."""
+    from careeros.apply import runner
+
+    with _ctx(config_dir) as ctx:
+        runner.set_paused(ctx, True)
+        typer.echo("Autopilot paused: nothing will be submitted or sent.")
+
+
+@autopilot_app.command("resume")
+def autopilot_resume(config_dir: ConfigDirOpt = None) -> None:
+    from careeros.apply import runner
+
+    with _ctx(config_dir) as ctx:
+        runner.set_paused(ctx, False)
+        typer.echo("Autopilot resumed.")
+
+
+@autopilot_app.command("status")
+def autopilot_status(config_dir: ConfigDirOpt = None) -> None:
+    from careeros.apply import answers, runner
+
+    with _ctx(config_dir) as ctx:
+        a = ctx.config.automation
+        typer.echo(
+            f"paused: {runner.is_paused(ctx)}; auto_submit: {a.auto_submit}; auto_send_email: "
+            f"{a.auto_send_email}; live job fetch: {ctx.config.sources.live_fetch_enabled} "
+            f"({len(ctx.config.sources.boards)} board(s))"
+        )
+        typer.echo(
+            f"caps: {a.max_submissions_per_day} submissions/day, {a.max_emails_per_day} "
+            f"emails/day, {a.max_applications_per_company} per company per "
+            f"{a.company_window_days} days; open questions: {len(answers.pending(ctx))}"
+        )
+
+
+@mail_app.command("test")
+def mail_test(
+    send_to_self: Annotated[
+        bool, typer.Option("--send-to-self", help="Also send yourself a test email.")
+    ] = False,
+    config_dir: ConfigDirOpt = None,
+) -> None:
+    """Check the mailbox connection (reads the inbox; optionally emails you)."""
+    from datetime import timedelta
+
+    from careeros.core.clock import utc_now
+    from careeros.mail.mailer import MailError, build_message
+
+    with _ctx(config_dir) as ctx:
+        try:
+            m = _mailer_factory(ctx)()
+            n = len(m.messages_since(utc_now() - timedelta(days=1)))
+            typer.echo(f"Inbox readable: {n} message(s) in the last day.")
+            if send_to_self:
+                me = m.user
+                m.send(
+                    build_message(
+                        from_addr=me,
+                        from_name="CareerOS",
+                        to=me,
+                        subject="CareerOS test",
+                        body="Your mailbox connection works.",
+                    )
+                )
+                typer.echo(f"Test email sent to {me}.")
+        except MailError as exc:
+            raise _fail(str(exc)) from exc
+
+
 def register(app: typer.Typer) -> None:
     app.add_typer(profile_app, name="profile")
     app.add_typer(jobs_app, name="jobs")
@@ -560,3 +810,7 @@ def register(app: typer.Typer) -> None:
     app.command("prepare")(prepare_cmd)
     app.command("pipeline")(pipeline_cmd)
     app.command("eval")(eval_cmd)
+    app.add_typer(answers_app, name="answers")
+    app.add_typer(autopilot_app, name="autopilot")
+    app.add_typer(mail_app, name="mail")
+    app.command("apply")(apply_cmd)

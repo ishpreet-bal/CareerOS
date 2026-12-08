@@ -15,6 +15,9 @@ PERSONAL_TABLES = frozenset(
         "contacts",
         "outreach",
         "bridge_exchanges",
+        "answer_bank",
+        "apply_attempts",
+        "email_log",
     }
 )
 

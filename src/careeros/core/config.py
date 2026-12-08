@@ -238,6 +238,33 @@ class SearchConfig(_Strict):
     follow_up_days: int = Field(default=7, ge=1)
 
 
+class AutomationConfig(_Strict):
+    """What CareerOS may do on the user's behalf (ADR 0010). Everything is off until the
+    user turns it on in their own configuration file; each action is also capped."""
+
+    #: Submit applications in the browser when every gate passes (ADR 0010 §2).
+    auto_submit: bool = False
+    #: Send outreach emails and follow-ups from the user's own mailbox (ADR 0010 §3).
+    auto_send_email: bool = False
+    max_submissions_per_day: int = Field(default=10, ge=0, le=50)
+    #: At most this many applications to one company within ``company_window_days``.
+    max_applications_per_company: int = Field(default=2, ge=1, le=10)
+    company_window_days: int = Field(default=30, ge=1)
+    max_emails_per_day: int = Field(default=5, ge=0, le=30)
+    #: Only submit when eligibility is ``eligible`` (unknowns never submit).
+    require_eligible: bool = True
+    #: Run the browser visibly (recommended: you can watch, and solve a CAPTCHA if asked).
+    headless: bool = False
+    #: Optional path to a Chrome/Chromium binary; default is Playwright's own browser.
+    browser_executable: str | None = None
+    #: Seconds to wait for you to solve a CAPTCHA challenge in a visible browser.
+    captcha_wait_seconds: int = Field(default=180, ge=0, le=1800)
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 465
+    imap_host: str = "imap.gmail.com"
+    imap_port: int = 993
+
+
 class Pricing(_Strict):
     input_per_mtok: float | None = None
     output_per_mtok: float | None = None
@@ -418,6 +445,7 @@ class AppConfig(_Strict):
     approvals: ApprovalsConfig = ApprovalsConfig()
     sources: SourcesConfig = SourcesConfig()
     search: SearchConfig = SearchConfig()
+    automation: AutomationConfig = AutomationConfig()
     config_dir: Path | None = None
 
     def approval_limits(self) -> ApprovalLimits:

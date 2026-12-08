@@ -1,6 +1,6 @@
 # ADR 0009: Public job-board sources (Greenhouse, Lever, Ashby) and manual import
 
-- Status: accepted for parsing and manual import; **live fetching not yet enabled**
+- Status: accepted; live fetching enabled by the user (see ADR 0010 and the update below)
 - Date: 2026-12-08
 
 ## Context
@@ -80,3 +80,26 @@ a difference from the real responses.
   network access from CareerOS.
 - Volume stays tiny (a handful of boards, polled on demand), well inside any reasonable
   use of a public endpoint; the polite-fetch rules apply regardless of documentation.
+
+## Update (2026-12-08): live responses verified; live fetching enabled
+
+The user chose to enable live fetching (ADR 0010). Through the session's approved network
+allowlist, the three public read endpoints were called once each on real company boards
+(a Greenhouse board, a Lever board, an Ashby board) and the response shapes compared with
+the parsers' assumptions:
+
+| Source | Endpoint | Result |
+|---|---|---|
+| Greenhouse | `GET boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true` | Matches: `jobs[].id/title/absolute_url/location.name/updated_at/first_published/content/departments`, plus `application_deadline` (now used), `company_name`, `offices`. `content` is HTML-escaped (handled). `Cache-Control: max-age=0`. |
+| Lever | `GET api.lever.co/v0/postings/<site>?mode=json` | Matches the README: `id/text/categories/country/descriptionPlain/lists/additionalPlain/hostedUrl/applyUrl/workplaceType`, plus `createdAt`. |
+| Ashby | `GET api.ashbyhq.com/posting-api/job-board/<name>?includeCompensation=true` | Matches: `jobs[].id/title/location/isRemote/isListed/descriptionPlain/descriptionHtml/jobUrl/applyUrl/employmentType/publishedAt`, plus `secondaryLocations` (now used), `address`, `workplaceType`, `compensation`. `Cache-Control: max-age=60`. |
+
+None of the responses carried rate-limit headers. The developer documentation sites
+(`developers.greenhouse.io`, `developers.ashbyhq.com`, `hire.lever.co/developer`) are still
+not on the network allowlist, so their written terms were **not** read; the decision to
+proceed is the user's. The polite-fetch rules above (https only, one request at a time per
+host, at least 6 s apart, only the boards the user lists, never POST) keep volume tiny.
+
+To use it: in your `config/careeros.yaml` set `sources.live_fetch_enabled: true` and list
+boards, e.g. `{kind: lever, slug: <company>, company: "<Company>"}`. The slug is the part
+of the board's public URL after the host.

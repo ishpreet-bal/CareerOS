@@ -3,8 +3,8 @@
 Writes files under ``<data_dir>/packages/`` (outside any repository), records documents,
 creates outreach *drafts*, and runs the truthfulness and style checks. The application
 becomes ``ready_for_review`` only if every document has zero unsupported statements.
-CareerOS never submits an application or sends a message: the checklist tells the user
-what to review, fill in, and send themselves.
+Submitting and sending are separate steps: by the user, or - only when the user turned
+automation on (ADR 0010) - by `careeros apply` / `careeros autopilot`, behind its gates.
 """
 
 from __future__ import annotations
@@ -254,10 +254,10 @@ def _checklist(inp: builder.AppInputs, r: PackageResult, reasons: list[str], ok:
     lines = [
         f"# Checklist — {job.title}, {inp.company.name}",
         "",
-        "CareerOS prepared these drafts. It does not submit applications or send messages:",
-        "review everything, fill every [[...]] marker in your own words, then submit and send",
-        "yourself. Afterwards record it: `careeros apps status "
-        f"{r.application_id} submitted` and `careeros outreach sent <id>`.",
+        "CareerOS prepared these drafts. Review them and fill any [[...]] marker in your own",
+        f"words. Then `careeros apply {r.application_id}` fills the form for you (you press",
+        "submit), or autopilot submits it if you turned that on and every check passes.",
+        f"If you submit by hand: `careeros apps status {r.application_id} submitted`.",
         "",
         f"- Apply at: {job.url or '[[find the application link]]'}",
         f"- Deadline: {job.closes_at or 'not stated'}",

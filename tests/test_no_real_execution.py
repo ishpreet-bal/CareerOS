@@ -37,6 +37,9 @@ FORBIDDEN_IMPORTS = {
     "http.client",
     "aiohttp",
     "google.generativeai",
+    "smtplib",
+    "imaplib",
+    "playwright",
 }
 
 
@@ -191,11 +194,17 @@ def test_every_recorded_call_is_simulated(ctx: AppContext) -> None:
     assert {r["provider"] for r in rows} == {"mock"}
 
 
-#: The single module allowed a network import: the public job-board client approved by
-#: amendment A4 (M6). It is gated by ``sources.live_fetch_enabled`` (off by default; see
-#: test_live_fetch_is_off_by_default) and may import only the standard library's
-#: ``urllib.request`` - never a vendor SDK or model client.
-NETWORK_ALLOWED = {("jobs/sources.py", "urllib.request")}
+#: The only modules allowed a network import, each named with the one import it may use:
+#: - the public job-board client (amendment A4, M6), gated by ``sources.live_fetch_enabled``;
+#: - the user's own mailbox (ADR 0010), gated by ``automation.auto_send_email`` and
+#:   credentials the user supplies at run time;
+#: - the browser driver (ADR 0010), loaded lazily only when the user runs `apply`/autopilot.
+#: Never a vendor SDK or model client; the model layer imports none of them (below).
+NETWORK_ALLOWED = {
+    ("jobs/sources.py", "urllib.request"),
+    ("mail/mailer.py", "smtplib"),
+    ("mail/mailer.py", "imaplib"),
+}
 
 
 def test_source_has_no_network_or_vendor_sdk_imports() -> None:
@@ -219,9 +228,22 @@ def test_source_has_no_network_or_vendor_sdk_imports() -> None:
 
 
 def test_model_layer_never_imports_the_job_board_client() -> None:
-    """The one network-capable module is unreachable from the model layer."""
+    """The network-capable modules are unreachable from the model layer."""
     for path in (REPO_ROOT / "src" / "careeros" / "llm").rglob("*.py"):
-        assert "jobs.sources" not in path.read_text(), path
+        text = path.read_text()
+        for mod in ("jobs.sources", "careeros.mail", "careeros.apply", "playwright"):
+            assert mod not in text, (path, mod)
+
+
+def test_browser_is_loaded_only_lazily_by_the_driver() -> None:
+    """Playwright is imported by name at run time in one place, never at module import."""
+    src = REPO_ROOT / "src" / "careeros"
+    users = [
+        p.relative_to(src).as_posix() for p in src.rglob("*.py") if "playwright" in p.read_text()
+    ]
+    assert users == ["apply/browser.py"]
+    text = (src / "apply" / "browser.py").read_text()
+    assert 'importlib.import_module("playwright.sync_api")' in text
 
 
 def test_only_offline_adapters_exist() -> None:

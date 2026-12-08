@@ -50,7 +50,7 @@ here from first principles; nothing is imported.
 3. Mock adapters and simulated costs let the whole system be built and tested for $0.
 4. The Claude Pro / Claude Code subscription is used only for *developing* CareerOS. It is not treated as API access for CareerOS.
 5. Provider-neutral: no vendor or model name is hardcoded outside configuration.
-6. CareerOS never submits an application by itself. It prepares a package, and a person submits it.
+6. ~~CareerOS never submits an application by itself.~~ Superseded by ADR 0010 at the user's request: CareerOS may submit applications and send outreach **only when the user turns it on**, within caps, behind the gates in ADR 0010 §2–3 (zero unsupported statements, eligibility confirmed, every required answer stated by the user, no CAPTCHA bypass, page-confirmed submission).
 7. No deployment. Everything runs in a cloud dev session (and could later run on any machine with Python).
 
 ---
@@ -1765,3 +1765,39 @@ in the data directory.
 needs one (A4), so the test now allows exactly `urllib.request` in `jobs/sources.py`, whose
 fetching is off by default and tested; a new test checks the model layer never imports
 it. Every other module is still checked as before.
+
+---
+
+## 21. Automation (ADR 0010) — applying and emailing for the user
+
+The user asked for the whole process to be automated and chose auto-submit, auto-send,
+live job fetching and (pending written terms) a real model provider. Design:
+
+- `apply/fields.py` — pure logic mapping a form field (label, kind, options, required) to a
+  value the user stated. Rule order: answer bank first, then documents, voluntary EEO
+  (decline unless set), work authorization (confirmed only; the country must be named in
+  the question or be the job's only country), identity, links, education, place,
+  logistics. Choice fields must map onto an existing option; type-ahead fields accept only
+  a suggestion that clearly matches (a live Ashby form's first suggestion was an unrelated
+  school - the bug that rule prevents).
+- `apply/browser.py` — Playwright driver. Reads any form generically (labels, `aria`,
+  question containers; radio/checkbox groups; Yes/No buttons over hidden checkboxes;
+  comboboxes via `aria-controls`), fills, clicks the form's own submit button, and reads
+  confirmation, validation errors and CAPTCHA challenges. Loaded lazily; optional extra.
+- `apply/runner.py` — preflight gates, fill plan, pending questions, attempt log with a
+  screenshot, submission only on page confirmation.
+- `apply/answers.py` — answer bank (exact normalized match, or ≥0.85 token overlap;
+  company-scoped answers first).
+- `mail/mailer.py`, `mail/auto.py` — SMTP send / IMAP read with credentials from the
+  environment; first message per company, one threaded follow-up, reply/bounce detection.
+- `autopilot.py` — fetch → score → prepare → apply → email → replies → report, with a
+  global pause and a dry run. Migration `0010_automation.sql` adds `answer_bank`,
+  `apply_attempts`, `email_log` (all PERSONAL), `contacts.connection`, `outreach.message_id`.
+
+Verification: field logic and every gate are tested with a fake browser and mailbox (CI);
+the real driver is tested against a local synthetic form in Chromium (skipped in CI); and
+form reading/filling was checked on live Greenhouse, Lever and Ashby forms with synthetic
+data, without submitting. Guard test change: the network allowlist now names
+`mail/mailer.py` (`smtplib`, `imaplib`) next to `jobs/sources.py`; `smtplib`, `imaplib` and
+`playwright` were *added* to the forbidden imports elsewhere, and a new test pins
+Playwright to `apply/browser.py`, loaded lazily.

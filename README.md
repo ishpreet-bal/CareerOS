@@ -3,12 +3,21 @@
 Local-first AI career intelligence and internship application agent.
 Design: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
-**Current status: M0–M9.** The workflow from your profile to review-ready applications
-and outreach drafts runs offline at $0. You import a profile; add postings; get a ranked
-shortlist with eligibility (never assumed); and get packages with a resume, cover letter,
-answers and outreach emails. Each package is checked so every statement traces back to
-your own facts. You then submit, send and track progress. CareerOS never submits or sends
-anything. **Start with [`docs/OUTREACH_RUNBOOK.md`](docs/OUTREACH_RUNBOOK.md).**
+**Current status: M0–M9 plus automation (ADR 0010).** CareerOS can run the whole
+internship application process for you:
+
+1. **Find** postings on public Greenhouse, Lever and Ashby boards you list (or that you add).
+2. **Shortlist** them against your profile, with eligibility that is never assumed.
+3. **Prepare** a package for each: resume (PDF), cover letter, answers, outreach emails.
+   Every statement is checked against your own facts.
+4. **Apply** in a browser: fill the form from what you stated, and submit when every check
+   passes. Unknown questions are asked once and then reused. CAPTCHAs are left to you.
+5. **Email** the contacts you recorded from your own mailbox. Send one follow-up, and
+   notice replies and bounces.
+6. **Report** what was done and what needs you.
+
+Submitting and sending are **off until you turn them on**, and they are capped and
+pausable. Start with **[`docs/OUTREACH_RUNBOOK.md`](docs/OUTREACH_RUNBOOK.md)**.
 
 Underneath: the provider-neutral model layer with mock adapters, adaptive routing, the
 Career Manager, and bounded concurrent execution with crash recovery (M2–M3, hardened in

@@ -73,9 +73,9 @@ eligibility:
       requirement: term
 
 sources:
-  # Public job boards (ADR 0009). Live fetching stays OFF until the endpoint/terms review
-  # is complete and the environment's network allowlist is approved. Until then, import
-  # postings with `careeros jobs add` / `careeros jobs import`.
+  # Public job boards (ADR 0009). Off here; turn on in your own config/careeros.yaml and
+  # list the boards to read. The slug is the part of the board URL after the host, e.g.
+  # jobs.lever.co/<slug>, job-boards.greenhouse.io/<slug>, jobs.ashbyhq.com/<slug>.
   live_fetch_enabled: false
   min_interval_seconds: 6
   boards: []
@@ -87,3 +87,20 @@ search:
   shortlist_size: 10
   research_ttl_days: 30
   follow_up_days: 7
+
+automation:
+  # What CareerOS may do for you (ADR 0010). Off by default: turn on in your own
+  # config/careeros.yaml, on your own computer. Credentials are never stored here.
+  auto_submit: false            # submit applications when every check passes
+  auto_send_email: false        # send outreach + one follow-up from your mailbox
+  max_submissions_per_day: 10
+  max_applications_per_company: 2
+  company_window_days: 30
+  max_emails_per_day: 5
+  require_eligible: true        # never submit when eligibility is unknown
+  headless: false               # visible browser: watch it, solve a CAPTCHA if asked
+  captcha_wait_seconds: 180
+  smtp_host: smtp.gmail.com     # password comes from CAREEROS_SMTP_PASSWORD (app password)
+  smtp_port: 465
+  imap_host: imap.gmail.com
+  imap_port: 993

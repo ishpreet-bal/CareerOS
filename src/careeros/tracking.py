@@ -1,7 +1,8 @@
 """Application and outreach tracking (M9).
 
-CareerOS records what the user tells it they did ("I submitted", "I sent this email",
-"they replied"); it never submits or sends anything itself. Follow-ups become due a
+CareerOS records what happened ("submitted", "sent", "they replied"): what the user did
+themselves, and - when the user turned automation on (ADR 0010) - what CareerOS did for
+them in the browser or from their mailbox. Follow-ups become due a
 configurable number of days after a message the user sent got no reply.
 """
 
@@ -109,6 +110,7 @@ def add_contact(
     email: str | None = None,
     profile_url: str | None = None,
     source: str | None = None,
+    connection: str | None = None,
 ) -> int:
     company_id = None
     if company:
@@ -117,8 +119,8 @@ def add_contact(
     with ctx.db.transaction() as c:
         cur = c.execute(
             "INSERT INTO contacts (name, role, company_id, email, profile_url, source,"
-            " created_at) VALUES (?,?,?,?,?,?,?)",
-            (name, role, company_id, email, profile_url, source, utc_now_iso()),
+            " connection, created_at) VALUES (?,?,?,?,?,?,?,?)",
+            (name, role, company_id, email, profile_url, source, connection, utc_now_iso()),
         )
     assert cur.lastrowid is not None
     return cur.lastrowid

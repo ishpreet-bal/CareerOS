@@ -1,19 +1,26 @@
-# Outreach runbook: from your profile to sent applications
+# Runbook: from your profile to submitted applications and sent outreach
 
-CareerOS prepares; **you** review, submit and send. It never submits an application,
-sends an email, looks people up, or scrapes LinkedIn or Indeed. Everything below costs $0.
+CareerOS can run the whole process: find postings, prepare applications, fill and submit
+them in a browser, email the people you found, follow up once, and tell you what needs
+you. Submitting and sending stay **off until you turn them on** (ADR 0010). Everything
+below costs $0. LinkedIn and Indeed are never scraped, and CAPTCHAs are always left to you.
 
-## 0. Where your data lives (read once)
+## 0. Set up once, on your own computer
 
-Your profile, postings, drafts and tracking live in a database and folder **outside any
-git repository**, on the machine where you run CareerOS. Use a personal dataset, which is
-kept separate from the synthetic demo data:
+Your data lives **outside any git repository**: a database, your packages and a browser
+profile for CareerOS. Run it on your own computer; a cloud dev session's disk is temporary.
+
+```bash
+pip install -e ".[apply]"
+```
+
+```bash
+playwright install chromium
+```
 
 ```bash
 export CAREEROS_DATASET_KIND=personal
 ```
-
-Optionally choose the folder (it must be outside any git repository):
 
 ```bash
 export CAREEROS_DATA_DIR="$HOME/careeros-data"
@@ -23,24 +30,23 @@ export CAREEROS_DATA_DIR="$HOME/careeros-data"
 careeros init
 ```
 
-> In a cloud dev session the disk is temporary. For real use, run CareerOS on your own
-> computer, or take a backup (`careeros backup --to <path outside the repo>`) and keep it
-> yourself. Never commit your profile, drafts or database.
-
-## 1. Your profile (once; re-import whenever it changes)
+## 1. Your profile
 
 ```bash
 careeros profile template ~/careeros/profile.yaml
 ```
 
-Fill it in. Rules that keep your drafts honest:
+Fill it in. What you write here is all CareerOS will ever say or answer for you:
 
-- One bullet = one fact. Drafts can only say what your bullets say, so write every number
-  and technology you want used *in a bullet*.
-- `work_authorization`: list only what is true for you. Any country you leave out stays
-  **unknown**, and every job there will ask you to confirm instead of guessing.
-- `writing_samples`: one or two plain-text files of your own writing (a short essay or
-  email). They are used to tell you when a draft does not sound like you.
+- **One bullet = one fact.** Put every number and technology you want used *in a bullet*.
+- **`work_authorization`**: only what is true. A country you leave out stays **unknown**:
+  jobs there are never auto-submitted, and authorization questions are asked, not guessed.
+- **`application:`**: answers forms ask. These are:
+  - `motivation`: two sentences in your own words; it fills the "why" in letters and emails.
+  - `country`, `earliest_start`, `willing_to_relocate`, `field_of_study`, and the rest.
+  - Demographic questions are answered "decline to self-identify" unless you set `eeo`.
+- **`writing_samples`**: one or two files of your own writing, used to flag drafts that
+  don't sound like you.
 
 ```bash
 careeros profile validate ~/careeros/profile.yaml
@@ -50,132 +56,135 @@ careeros profile validate ~/careeros/profile.yaml
 careeros profile import ~/careeros/profile.yaml
 ```
 
-```bash
-careeros profile show
+## 2. Choose what CareerOS may do
+
+Copy `config/careeros.example.yaml` to `config/careeros.yaml` (git ignores it). Then edit:
+
+```yaml
+sources:
+  live_fetch_enabled: true
+  boards:
+    - {kind: lever, slug: examplecompany, company: "Example Company"}
+    - {kind: greenhouse, slug: anothercompany, company: "Another Company"}
+automation:
+  auto_submit: true          # submit when every check passes
+  auto_send_email: true      # email recorded contacts from your mailbox
+  headless: false            # watch the browser; solve a CAPTCHA if one appears
 ```
 
-## 2. Add postings
+The slug is the part of a company's job-board address after the host: for example
+`jobs.lever.co/<slug>`, `job-boards.greenhouse.io/<slug>` or `jobs.ashbyhq.com/<slug>`.
 
-Live fetching from job boards is off until its review is finished (ADR 0009). Add
-postings you find yourself (company career pages, your school's job board, or the
-Greenhouse, Lever and Ashby boards that companies link to). Paste the posting text into a
-file, then:
-
-```bash
-careeros jobs add --company "Company" --title "Machine Learning Intern" --description-file posting.txt --url "https://..." --location "Toronto, ON" --deadline 2027-01-31
-```
-
-Or put several in one YAML file (a list of `company`, `title`, `description`, `url`,
-`location`, `deadline`) and import it:
+For email (Gmail), create an **app password** in your Google account's security settings,
+then set it for the session. CareerOS never stores it:
 
 ```bash
-careeros jobs import postings.yaml
-```
-
-Non-internship roles and locations outside your target countries are filtered out
-(`--keep-filtered` keeps them).
-
-## 3. Shortlist and prepare
-
-```bash
-careeros shortlist
-```
-
-Each line shows the score, why it matched, and eligibility. **`needs_user_confirmation`**
-means a rule needs something you have not stated (usually work authorization for that
-country); add it to your profile and re-import, or decide yourself.
-
-Prepare the top jobs (or one at a time with `careeros prepare <job id>`):
-
-```bash
-careeros pipeline --top 5
-```
-
-Each package is a folder in your data directory, `packages/<id>-<company>-<title>/`:
-
-| File | What to do |
-|---|---|
-| `checklist.md` | **Start here**: apply link, deadline, eligibility, checks, what to fill |
-| `resume.md` | Your bullets, most relevant first. Copy into your resume template |
-| `cover_letter.md` | Replace the `[[PERSONALIZE ...]]` marker with *your* reason |
-| `answers.md` | Common application questions; `[[CONFIRM ...]]` = you must answer |
-| `outreach/*.md` | Recruiter, hiring-manager and alumni email drafts |
-| `sources.md` | Which of your facts each statement came from |
-
-A package is `ready_for_review` only if the truthfulness check found **zero** statements
-that are not backed by your facts or the posting. `[[...]]` markers are things only you
-can write. CareerOS does not invent motivation, names or relationships.
-
-## 4. Optional: polish with an AI assistant you already use ($0)
-
-```bash
-careeros bridge export <application id> --purpose cover_letter
-```
-
-Paste the prompt file into the assistant, save its reply to a file, then:
-
-```bash
-careeros bridge import <exchange id> reply.md
-```
-
-The reply is accepted only if it adds nothing unsupported (no new employers, numbers,
-skills or achievements) and keeps every `[[...]]` marker for you. Otherwise it is rejected
-with the reasons, and your draft is unchanged. Outreach drafts work the same way
-(`--purpose outreach --outreach <id>`).
-
-## 5. Find the right person (you, not CareerOS)
-
-Good sources: the team or company page, the posting itself, your school's alumni
-directory or career centre, people you have met at events. Do not guess email addresses.
-Record who you found:
-
-```bash
-careeros outreach contact "Name" --company "Company" --role "Recruiter" --email "recruiter@example.com" --source "company careers page"
-```
-
-## 6. Submit and send, then record it
-
-1. Fill every `[[...]]` marker in your own words and read each document once more.
-2. Submit the application yourself at the link in `checklist.md`.
-3. Send the email yourself from your own mail account (`careeros outreach show <id>`
-   prints it). Keep it short; one message per person.
-4. Record what you did:
-
-```bash
-careeros apps status <application id> submitted
+export CAREEROS_SMTP_PASSWORD="your-app-password"
 ```
 
 ```bash
-careeros outreach sent <outreach id> --contact <contact id>
+careeros mail test --send-to-self
 ```
 
-## 7. Follow up and track
+## 3. Record the people to contact (you find them; CareerOS never looks people up)
+
+Good sources: the posting, the team page, your school's alumni directory, people you have
+met. Don't guess addresses.
 
 ```bash
-careeros outreach due --draft
+careeros outreach contact "Name" --company "Example Company" --role "University Recruiter" --email "recruiter@example.com" --source "careers page"
 ```
 
-This lists messages with no reply after 7 days (configurable: `search.follow_up_days`) and
-drafts one polite follow-up each. Send at most one follow-up. Record outcomes:
+Alumni: add `--connection "We both studied at <school>"`. Without it, no alumni email goes out.
+
+## 4. Rehearse, then run
 
 ```bash
-careeros outreach outcome <outreach id> replied
+careeros autopilot run --dry-run
+```
+
+The dry run finds, scores and prepares everything, then opens each form and works out
+every answer. It fills nothing, submits nothing and sends nothing. Then:
+
+```bash
+careeros answers pending
 ```
 
 ```bash
-careeros apps status <application id> interview
+careeros answers set 12 "No"
+```
+
+Each question you answer is reused on every later form that asks it. Answers must match
+one of the form's options (the pending list shows them).
+
+When you're ready:
+
+```bash
+careeros autopilot run
+```
+
+For each shortlisted job, autopilot does the following:
+1. Prepares the package.
+2. Opens the form and fills it, saving a screenshot.
+3. Submits **only if** all of these hold:
+   - the truth check found 0 unsupported statements;
+   - eligibility is `eligible`;
+   - every required question has your answer;
+   - no `[[...]]` marker would be sent;
+   - the posting doesn't ask applicants not to use automated tools;
+   - the daily and per-company caps allow it;
+   - no CAPTCHA challenge is showing.
+
+   It counts as submitted only when the page confirms. Otherwise the filled form stays
+   open for you to finish, or it is listed under **Needs you**.
+4. After a submission, emails one contact at that company (the first they haven't been
+   contacted about), attaching your resume.
+5. Reads your inbox for replies and bounces, and sends at most one follow-up after
+   `search.follow_up_days`, in the same thread.
+
+Run it once a day by hand, or schedule it. For example, with cron at 09:10 each weekday:
+
+```bash
+crontab -e
+```
+
+```
+10 9 * * 1-5 cd /path/to/CareerOS && CAREEROS_DATASET_KIND=personal CAREEROS_SMTP_PASSWORD=... .venv/bin/careeros autopilot run >> ~/careeros-data/autopilot.log 2>&1
+```
+
+A scheduled run has no one watching, so set `headless: true`. CAPTCHA challenges then
+stop for you instead of waiting.
+
+## 5. Stay in control
+
+```bash
+careeros autopilot status
+```
+
+```bash
+careeros autopilot pause
+```
+
+```bash
+careeros apps attempts
 ```
 
 ```bash
 careeros apps report --html
 ```
 
-The report shows response rates, deadlines in the next 14 days, and follow-ups due.
+- **One application by hand, in a browser:** `careeros apply <application id>`. It fills
+  the form and you press submit. Add `--mode check` for a dry run.
+- **Company-specific motivation:** `careeros apps why <application id> "..."`, then
+  `careeros prepare <job id>` again.
+- **Outcomes CareerOS can't see** (interviews, offers): `careeros apps status <id> interview`.
 
-## Etiquette and limits (worth keeping)
+## Limits worth knowing
 
-- Personalize every message; a generic note to many people at one company does harm.
-- No more than one person per team at a time; wait for a reply or a week before the next.
-- Respect "no": mark it `closed` and move on.
-- Never claim anything that is not in your profile. CareerOS will flag it, but you are the
-  final check.
+- Every application board uses CAPTCHAs. Most are invisible, but when one shows a
+  challenge, you solve it (visible browser) or the application waits for you.
+- Essay questions ("show us something you've built") are answered by you, once each, via
+  `careeros answers`. A real AI writer (M10) needs your written OK: provider, monthly
+  budget cap and expiry date.
+- Caps by default: 10 submissions a day, 2 applications per company per 30 days, 5 emails
+  a day. Quality beats volume. Personalized notes to one person per team work best.

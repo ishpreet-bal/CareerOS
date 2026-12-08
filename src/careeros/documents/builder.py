@@ -48,6 +48,9 @@ class AppInputs:
     brief: Brief
     relevance: dict[int, float] = field(default_factory=dict)
     auth: dict[str, WorkAuthStatus] = field(default_factory=dict)
+    #: The user's own words on why they want this job (company-specific first, then the
+    #: general ``application.motivation``); None leaves a [[PERSONALIZE]] marker.
+    motivation: str | None = None
 
 
 def gather(ctx: AppContext, job: Job, analysis: JobAnalysis, brief: Brief) -> AppInputs:
@@ -68,6 +71,12 @@ def gather(ctx: AppContext, job: Job, analysis: JobAnalysis, brief: Brief) -> Ap
         if f.id
     }
     auth = {a.country: a.status for a in ctx.personal.list_work_authorizations(profile.id)}
+    from careeros.apply.answers import MOTIVATION_QUESTION, lookup
+
+    specific = lookup(ctx, MOTIVATION_QUESTION, company_id=job.company_id)
+    motivation = (specific.answer if specific else None) or (
+        (profile.preferences.get("application") or {}).get("motivation")
+    )
     return AppInputs(
         profile,
         job,
@@ -78,6 +87,7 @@ def gather(ctx: AppContext, job: Job, analysis: JobAnalysis, brief: Brief) -> Ap
         brief,
         rel,
         auth,
+        str(motivation).strip() if motivation else None,
     )
 
 
@@ -93,6 +103,7 @@ def corpus(inp: AppInputs) -> Corpus:
         p.education_level or "",
         " ".join(str(t) for t in p.preferences.get("terms", []) or []),
         " ".join(inp.skills),
+        inp.motivation or "",
     ]
     other = [
         inp.company.name,
@@ -253,10 +264,13 @@ def cover_letter(inp: AppInputs) -> tuple[str, list[int]]:
     if skills:
         listed = ", ".join(skills[:-1]) + (" and " if len(skills) > 1 else "") + skills[-1]
         skill_line = f"\n\nThe role's focus on {listed} matches my background."
-    why = "[[PERSONALIZE: one or two sentences, in your own words, on why this team and role"
-    if inp.brief.facts:
-        why += f' — e.g. something from your research: "{inp.brief.facts[0]["text"][:140]}"'
-    why += "]]"
+    if inp.motivation:
+        why = inp.motivation
+    else:
+        why = "[[PERSONALIZE: one or two sentences, in your own words, on why this team and role"
+        if inp.brief.facts:
+            why += f' — e.g. something from your research: "{inp.brief.facts[0]["text"][:140]}"'
+        why += "]]"
     body = (
         f"Dear Hiring Team at {co.name},\n\n{intro}\n\n{middle}{skill_line}\n\n{why}\n\n"
         "Thank you for considering my application. I would welcome the chance to discuss "
@@ -295,7 +309,8 @@ def answers(inp: AppInputs) -> tuple[str, list[int]]:
     qa: list[tuple[str, str]] = [
         (
             "Why are you interested in this role?",
-            "[[YOUR ANSWER: in your own words. Supporting points CareerOS found: skills the "
+            inp.motivation
+            or "[[YOUR ANSWER: in your own words. Supporting points CareerOS found: skills the "
             f"role asks for that you have: {', '.join(relevant_skills(inp)) or 'none matched'}"
             "]]",
         ),
@@ -317,6 +332,10 @@ def answers(inp: AppInputs) -> tuple[str, list[int]]:
 
 
 # ------------------------------------------------------------------ outreach
+def why_line(inp: AppInputs, hint: str) -> str:
+    return inp.motivation or f"[[PERSONALIZE: {hint}]]"
+
+
 @dataclass
 class Email:
     kind: str
@@ -342,14 +361,15 @@ def outreach(
         if kind == "recruiter":
             body = (
                 f"Hi [[NAME]],\n\nI recently applied for the {job.title} role at {co.name}. "
-                f"{who}. {line}\n\n[[PERSONALIZE: one sentence on why {co.name}]]\n\n"
+                f"{who}. {line}\n\n{why_line(inp, f'one sentence on why {co.name}')}\n\n"
                 "Would you be open to a short call, or could you point me to the right person? "
                 f"My resume is attached.\n\nThank you,\n{sig}\n"
             )
         elif kind == "hiring_manager":
             body = (
                 f"Hi [[NAME]],\n\n{who}, and I applied for the {job.title} role on your team. "
-                f"{line}\n\n[[PERSONALIZE: what about the team's work interests you]]\n\n"
+                f"{line}\n\n{why_line(inp, "what about the team's work interests you")}"
+                "\n\n"
                 "If you have time for a short call in the coming weeks, I would value hearing "
                 f"about the team's work. My resume is attached.\n\nBest regards,\n{sig}\n"
             )

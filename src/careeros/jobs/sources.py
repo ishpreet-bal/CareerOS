@@ -4,9 +4,9 @@ Parsers turn a board's JSON into ``RawPosting``. They are tested against synthet
 fixtures shaped like each board's documented response (ADR 0009 records which fields were
 verified against the provider's own documentation and which are not yet).
 
-Live fetching is OFF by default. It runs only when ``sources.live_fetch_enabled`` is true
-in configuration - which must not be set until ADR 0009's open items are verified and the
-environment's network allowlist is approved. LinkedIn and Indeed are never fetched.
+Live fetching is OFF by default; the user turns it on with ``sources.live_fetch_enabled``
+(ADR 0009 records the response shapes verified against the live APIs on 2026-12-08).
+LinkedIn and Indeed are never fetched.
 """
 
 from __future__ import annotations
@@ -77,7 +77,14 @@ def parse_greenhouse(data: Any, company: str) -> list[RawPosting]:
                 external_id=str(j["id"]) if j.get("id") is not None else None,
                 source_kind="greenhouse",
                 posted_at=j.get("updated_at") or j.get("first_published"),
-                extra={"departments": [d.get("name") for d in j.get("departments") or []]},
+                extra={
+                    "departments": [d.get("name") for d in j.get("departments") or []],
+                    **(
+                        {"deadline": str(j["application_deadline"])[:10]}
+                        if j.get("application_deadline")
+                        else {}
+                    ),
+                },
             )
         )
     return [p for p in out if p.title]
@@ -131,7 +138,11 @@ def parse_ashby(data: Any, company: str) -> list[RawPosting]:
                 title=str(j.get("title") or "").strip(),
                 description=j.get("descriptionPlain") or html_to_text(j.get("descriptionHtml")),
                 url=j.get("jobUrl") or j.get("applyUrl"),
-                location=j.get("location"),
+                location="; ".join(
+                    [str(j.get("location") or "")]
+                    + [str(x.get("location")) for x in j.get("secondaryLocations") or []]
+                ).strip("; ")
+                or None,
                 external_id=str(j["id"]) if j.get("id") else None,
                 source_kind="ashby",
                 posted_at=j.get("publishedAt"),
@@ -198,9 +209,9 @@ class Fetcher:
     def get_json(self, url: str) -> Any:
         if not self.cfg.live_fetch_enabled:
             raise LiveFetchDisabledError(
-                "Live fetching is disabled (sources.live_fetch_enabled: false). Verify the "
-                "open items in ADR 0009 and approve the network allowlist first; meanwhile "
-                "use `careeros jobs add` or `careeros jobs import`."
+                "Live fetching is off (sources.live_fetch_enabled: false). Turn it on in your "
+                "config/careeros.yaml and list boards under sources.boards (ADR 0009), or "
+                "add postings with `careeros jobs add` / `careeros jobs import`."
             )
         host = urllib.parse.urlparse(url).hostname or ""
         if url.split(":", 1)[0] != "https" or any(host.endswith(b) for b in BLOCKED_HOSTS):

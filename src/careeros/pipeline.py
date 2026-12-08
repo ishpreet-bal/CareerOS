@@ -1,5 +1,6 @@
 """End-to-end pipeline (M9): sources -> analysis -> eligibility -> match -> shortlist ->
-review-ready packages and outreach drafts. Deterministic and $0; never submits or sends."""
+review-ready packages and outreach drafts. Deterministic and $0. Submitting and sending
+are separate, opt-in steps (apply/, mail/, autopilot; ADR 0010)."""
 
 from __future__ import annotations
 
