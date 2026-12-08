@@ -191,9 +191,18 @@ def test_every_recorded_call_is_simulated(ctx: AppContext) -> None:
     assert {r["provider"] for r in rows} == {"mock"}
 
 
+#: The single module allowed a network import: the public job-board client approved by
+#: amendment A4 (M6). It is gated by ``sources.live_fetch_enabled`` (off by default; see
+#: test_live_fetch_is_off_by_default) and may import only the standard library's
+#: ``urllib.request`` - never a vendor SDK or model client.
+NETWORK_ALLOWED = {("jobs/sources.py", "urllib.request")}
+
+
 def test_source_has_no_network_or_vendor_sdk_imports() -> None:
     offenders = []
-    for path in (REPO_ROOT / "src" / "careeros").rglob("*.py"):
+    src = REPO_ROOT / "src" / "careeros"
+    for path in src.rglob("*.py"):
+        rel = path.relative_to(src).as_posix()
         tree = ast.parse(path.read_text())
         for node in ast.walk(tree):
             names = []
@@ -202,9 +211,17 @@ def test_source_has_no_network_or_vendor_sdk_imports() -> None:
             elif isinstance(node, ast.ImportFrom) and node.module:
                 names = [node.module]
             for n in names:
+                if (rel, n) in NETWORK_ALLOWED:
+                    continue
                 if any(n == f or n.startswith(f + ".") for f in FORBIDDEN_IMPORTS):
-                    offenders.append(f"{path.name}: {n}")
+                    offenders.append(f"{rel}: {n}")
     assert offenders == []
+
+
+def test_model_layer_never_imports_the_job_board_client() -> None:
+    """The one network-capable module is unreachable from the model layer."""
+    for path in (REPO_ROOT / "src" / "careeros" / "llm").rglob("*.py"):
+        assert "jobs.sources" not in path.read_text(), path
 
 
 def test_only_offline_adapters_exist() -> None:

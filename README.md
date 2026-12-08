@@ -3,11 +3,16 @@
 Local-first AI career intelligence and internship application agent.
 Design: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
-**Current status: M0–M3.** Configuration, storage and data models; the provider-neutral
-model layer with mock adapters; adaptive model/effort routing with a priority-based downgrade
-policy; simulated cost and budget controls; the Career Manager (playbooks, planning, review,
-retries, escalation, approvals); and bounded concurrent execution (default 3 workers) with
-atomic budget reservations and crash recovery. All model calls are simulated.
+**Current status: M0–M9.** The workflow from your profile to review-ready applications
+and outreach drafts runs offline at $0. You import a profile; add postings; get a ranked
+shortlist with eligibility (never assumed); and get packages with a resume, cover letter,
+answers and outreach emails. Each package is checked so every statement traces back to
+your own facts. You then submit, send and track progress. CareerOS never submits or sends
+anything. **Start with [`docs/OUTREACH_RUNBOOK.md`](docs/OUTREACH_RUNBOOK.md).**
+
+Underneath: the provider-neutral model layer with mock adapters, adaptive routing, the
+Career Manager, and bounded concurrent execution with crash recovery (M2–M3, hardened in
+C1–C8). All model calls are simulated; real providers (M10) need your written approval.
 
 ## Safety defaults
 
@@ -58,6 +63,20 @@ Use a throwaway location for experiments:
 ```bash
 CAREEROS_DATA_DIR=/tmp/careeros-demo .venv/bin/careeros init --synthetic
 ```
+
+Try the full workflow on synthetic data:
+
+```bash
+CAREEROS_DATA_DIR=/tmp/careeros-try .venv/bin/careeros profile import tests/fixtures/synthetic_profile.yaml
+```
+
+```bash
+CAREEROS_DATA_DIR=/tmp/careeros-try .venv/bin/careeros pipeline --postings tests/fixtures/synthetic_postings.yaml
+```
+
+Other commands: `careeros shortlist`, `prepare <job>`, `jobs add/import/show`,
+`research <company>`, `bridge export/import`, `apps list/status/report`,
+`outreach list/show/sent/due`, `eval --runs 100`.
 
 ## Checks
 

@@ -71,3 +71,19 @@ eligibility:
     - id: term
       description: Internship term matches the candidate's availability.
       requirement: term
+
+sources:
+  # Public job boards (ADR 0009). Live fetching stays OFF until the endpoint/terms review
+  # is complete and the environment's network allowlist is approved. Until then, import
+  # postings with `careeros jobs add` / `careeros jobs import`.
+  live_fetch_enabled: false
+  min_interval_seconds: 6
+  boards: []
+  #  - {kind: greenhouse, slug: exampleco, company: "Example Co"}
+
+search:
+  role_families: [ai_ml, swe, embedded, data]
+  internships_only: true
+  shortlist_size: 10
+  research_ttl_days: 30
+  follow_up_days: 7

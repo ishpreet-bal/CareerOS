@@ -1,0 +1,3 @@
+I like building small tools that make testing easier. Last summer I spent most of my time on a logging service, and it taught me to write things down before I code them. I'm happiest when a problem has a clear measurement; it keeps me honest about whether a change helped.
+
+When I started the anomaly detector, I didn't know much about autoencoders. I read two papers, tried the simplest model first, and kept notes on every run. The notes mattered more than the model.

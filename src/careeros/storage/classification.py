@@ -12,6 +12,9 @@ PERSONAL_TABLES = frozenset(
         "style_profiles",
         "applications",
         "application_events",
+        "contacts",
+        "outreach",
+        "bridge_exchanges",
     }
 )
 

@@ -1,0 +1,34 @@
+# SYNTHETIC postings (fictional companies) for tests and demos.
+- company: "Examplar AI"
+  title: "Machine Learning Intern (Summer 2027)"
+  location: "Toronto, ON"
+  url: "https://jobs.example.com/examplar/ml-intern"
+  deadline: "2027-01-31"
+  description: |
+    Examplar AI is a startup that builds forecasting tools for factories. Our mission is to make sensor data useful.
+    What you'll do
+    - Train and evaluate PyTorch models on sensor data
+    - Build Python data pipelines and write tests
+    Requirements
+    - Currently enrolled in a degree program and returning to school after the internship
+    - Python and PyTorch
+    - Must be legally authorized to work in Canada
+    Nice to have
+    - Docker, SQL
+- company: "Sampleworks"
+  title: "Embedded Software Intern"
+  location: "Austin, TX"
+  url: "https://jobs.example.com/sampleworks/embedded"
+  description: |
+    Sampleworks makes firmware for smart thermostats.
+    Requirements
+    - C and microcontrollers (STM32), RTOS experience
+    - Must be legally authorized to work in the United States. We are unable to sponsor visas.
+- company: "Demo Data Co"
+  title: "Senior Data Engineer"
+  location: "Vancouver, BC"
+  description: "Senior role. Spark, SQL, AWS."
+- company: "Examplar AI"
+  title: "Machine Learning Intern (Summer 2027)"
+  location: "Toronto, ON"
+  description: "Duplicate of the first posting."

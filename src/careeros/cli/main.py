@@ -22,7 +22,11 @@ from careeros.simulation import SCENARIOS, run_scenario
 from careeros.storage.location import find_git_root, resolve_data_dir
 from careeros.synthetic import seed_synthetic
 
-app = typer.Typer(no_args_is_help=True, add_completion=False, help="CareerOS (mock mode only).")
+app = typer.Typer(
+    no_args_is_help=True,
+    add_completion=False,
+    help="CareerOS: prepares applications and outreach drafts; you submit and send.",
+)
 config_app = typer.Typer(no_args_is_help=True, help="Inspect configuration.")
 app.add_typer(config_app, name="config")
 
@@ -300,6 +304,10 @@ def config_show(config_dir: ConfigDirOpt = None) -> None:
     cfg = _load(config_dir)
     typer.echo(json.dumps(cfg.model_dump(mode="json"), indent=2))
 
+
+from careeros.cli.product import register as _register_product  # noqa: E402
+
+_register_product(app)
 
 if __name__ == "__main__":  # pragma: no cover
     app()

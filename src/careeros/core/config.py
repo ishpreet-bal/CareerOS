@@ -208,6 +208,36 @@ class EligibilityConfig(_Strict):
         return v
 
 
+class BoardConfig(_Strict):
+    """A public job board to read (M6). ``slug`` is the board token in its public URL."""
+
+    kind: Literal["greenhouse", "lever", "ashby"]
+    slug: str = Field(min_length=1, pattern=r"^[A-Za-z0-9._-]+$")
+    company: str = Field(min_length=1)
+
+
+class SourcesConfig(_Strict):
+    """Job sources (M6, amendment A4). Live fetching is off until the endpoint review
+    (ADR 0009) is complete and the environment's network allowlist is approved."""
+
+    live_fetch_enabled: bool = False
+    #: Minimum seconds between two requests to the same host.
+    min_interval_seconds: float = Field(default=6.0, ge=1.0)
+    timeout_seconds: float = Field(default=20.0, gt=0)
+    user_agent: str = "CareerOS/0.1 (personal job search; low volume)"
+    boards: tuple[BoardConfig, ...] = ()
+
+
+class SearchConfig(_Strict):
+    """What the user is looking for (not statements about the user)."""
+
+    role_families: tuple[str, ...] = ("ai_ml", "swe", "embedded", "data")
+    internships_only: bool = True
+    shortlist_size: int = Field(default=10, ge=1, le=200)
+    research_ttl_days: int = Field(default=30, ge=1)
+    follow_up_days: int = Field(default=7, ge=1)
+
+
 class Pricing(_Strict):
     input_per_mtok: float | None = None
     output_per_mtok: float | None = None
@@ -386,6 +416,8 @@ class AppConfig(_Strict):
     models: tuple[ModelProfile, ...] = ()
     routing: RoutingConfig = RoutingConfig()
     approvals: ApprovalsConfig = ApprovalsConfig()
+    sources: SourcesConfig = SourcesConfig()
+    search: SearchConfig = SearchConfig()
     config_dir: Path | None = None
 
     def approval_limits(self) -> ApprovalLimits:

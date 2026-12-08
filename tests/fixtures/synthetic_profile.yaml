@@ -1,0 +1,45 @@
+# SYNTHETIC profile for tests and demos. Fictional person; example.com addresses only.
+profile:
+  full_name: "Jordan Sample"
+  email: "jordan.sample@example.com"
+  location: "Exampleton, ON"
+  links: ["https://example.org/jordan"]
+  education_level: bachelor_in_progress
+  graduation_date: "2028-04"
+  preferences:
+    role_families: [ai_ml, swe, embedded]
+    terms: ["Summer 2027"]
+    enrolled_student: true
+work_authorization:
+  - {country: CA, status: citizen}
+education:
+  - institution: "Example Polytechnic University"
+    degree: "B.Eng. Computer Engineering"
+    start: "2024-09"
+    end: "2028-04"
+    details: ["Relevant coursework: machine learning, embedded systems, operating systems"]
+experience:
+  - title: "Software Developer Intern"
+    organization: "Fictional Robotics Co"
+    start: "2025-05"
+    end: "2025-08"
+    technologies: [Python, Docker, ROS]
+    bullets:
+      - "Built a Python service that logged sensor data from 12 test robots"
+      - "Reduced test setup time by 30% by packaging the simulator in Docker"
+projects:
+  - name: "Sensor anomaly detector"
+    start: "2025-01"
+    end: "2025-04"
+    technologies: [Python, PyTorch]
+    bullets:
+      - "Trained a PyTorch autoencoder that flagged anomalies in accelerometer data with 0.87 F1"
+      - "Wrote unit tests with pytest for the data pipeline"
+  - name: "Microcontroller weather station"
+    technologies: [C, Microcontrollers]
+    bullets:
+      - "Programmed an STM32 microcontroller in C to read temperature and humidity sensors"
+skills:
+  languages: [Python, C, SQL]
+  tools: [Git, Linux, Docker]
+writing_samples: [synthetic_writing_sample.txt]

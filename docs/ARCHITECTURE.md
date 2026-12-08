@@ -941,12 +941,12 @@ one starts. All milestones through M9 run entirely on mock, scripted or manual a
 | **M1** | Core and data | Typed config loader (models/routing/eligibility config templates, mock-only), storage abstraction (§9.2), SQLite + migration runner, full schema (§10), domain models and repositories, synthetic fixtures, `careeros init/status/config` | Schema created; repository round-trip tests pass; data dir can't be inside the repo; unknown work authorization is the default; task state survives closing and reopening the database |
 | **M2** | Model layer, routing, cost, Career Manager (A8) | Provider-neutral adapter protocol; `mock` and `scripted` adapters (capability, cost, latency, malformed/invalid/timeout/rate-limit/low-confidence outcomes); offline-only registry and per-call safety gate; gateway with token/cost ledger; hierarchical budgets with reservations; accepted-result cache; complexity estimator; quality-adjusted router with history; decision table; playbooks + model-assisted planning; independent review; replanning; approval requests; checkpoint-based recovery; cost/quality report; `demo/resume/report/approvals/approve` CLI | **Done.** 141 tests; real execution proven impossible (§15.6) |
 | **M3** | Bounded concurrent execution (A10) + priority policy (A9) | Dispatcher with bounded worker pool (default 3), atomic claims, per-thread connections, lease heartbeats, lease-based multi-worker recovery, atomic two-phase budget reservations (task/objective/session/month), idempotent model calls with in-flight/abandoned accounting, budget-contention requeue, worker-error retries, prerequisite failure/cancellation handling; downgrade policy with user-approved downgrades | **Done.** 174 tests incl. deterministic concurrency, contention, crash and recovery tests (§16) |
-| **M4** | Manager hardening and evaluation | Golden-set simulation harness with many seeded runs, routing-prior calibration report, exploration policy, richer definition-of-done checks, optional manual AI bridge (A5) | Calibration and cost/quality reports over ≥100 simulated objectives |
-| **M5** | Profile | Import profile from YAML/Markdown into `profile_facts`; writing samples; stylometric style profile; `careeros profile show/validate` | Your real profile loads; facts are citable; style vector is computed |
-| **M6** | Discovery and eligibility | **First: ADR verifying each source's current endpoints, rate limits and terms (A4).** Then Greenhouse/Lever/Ashby public board clients + manual URL/paste import; normalize, dedupe, filter; job analysis; configurable eligibility rules with `needs_user_confirmation` | Fixture-based tests pass; live fetch only after the ADR and the environment network allowlist are approved. No LinkedIn or Indeed scraping |
-| **M7** | Research and matching | Bounded employer research with caching and freshness; TF-IDF/rule matching; shortlist report | Repeated research on the same company costs $0; ranked shortlist produced |
-| **M8** | Documents and quality | Resume tailoring, cover letters, application answers, truthfulness checker, rubric reviewer, style scoring, document rendering | Golden tests: 0 unsupported claims; style distance reported; drafts produced via mock or manual bridge |
-| **M9** | Tracking and reporting | Application lifecycle + events, deadlines, outcome analytics, cost/quality dashboard (static HTML/CLI), encrypted local `snapshot/restore` (never committed, A2) | End-to-end mock run from discovery → package → tracked application |
+| **M4** | Manager hardening and evaluation | Golden-set simulation harness with many seeded runs, routing-prior calibration report, exploration policy, richer definition-of-done checks, optional manual AI bridge (A5) | **Done (§20.1)** except the exploration policy (deferred): `careeros eval` over 100 objectives; manual bridge with checked import |
+| **M5** | Profile | Import profile from YAML/Markdown into `profile_facts`; writing samples; stylometric style profile; `careeros profile show/validate` | **Done (§20.2)** on the synthetic fixture; your real profile loads the same way, outside the repository |
+| **M6** | Discovery and eligibility | **First: ADR verifying each source's current endpoints, rate limits and terms (A4).** Then Greenhouse/Lever/Ashby public board clients + manual URL/paste import; normalize, dedupe, filter; job analysis; configurable eligibility rules with `needs_user_confirmation` | **Done for fixtures and manual import (§20.3).** ADR 0009: Lever README verified; Greenhouse/Ashby docs unreachable from this session, so **live fetch stays off** |
+| **M7** | Research and matching | Bounded employer research with caching and freshness; TF-IDF/rule matching; shortlist report | **Done (§20.4)** |
+| **M8** | Documents and quality | Resume tailoring, cover letters, application answers, truthfulness checker, rubric reviewer, style scoring, document rendering | **Done (§20.5)** with deterministic drafts + outreach emails; golden test: 0 unsupported claims. Model rubric reviewer: not used (no model at $0) |
+| **M9** | Tracking and reporting | Application lifecycle + events, deadlines, outcome analytics, cost/quality dashboard (static HTML/CLI), encrypted local `snapshot/restore` (never committed, A2) | **Done (§20.6)**; end-to-end test discovery → package → tracked application. Snapshots: verified backup/restore (C4); encryption not implemented (needs a crypto dependency; deferred) |
 | **M10** | Real providers (**only with explicit approval**) | Implement chosen adapter(s), verified pricing, approval record, small budget, kill switch, contract tests vs mock | Not started unless you authorize a provider, a budget cap and an expiry in writing |
 
 ---
@@ -1667,3 +1667,101 @@ run stops dispatching, halts the other workers, and ends with `halted: database 
 recording a worker failure`, leaving the session open so the task's lease must expire before
 recovery takes it over. T2, worker-failure and takeover transactions are each atomic under
 injected errors (`tests/test_hardening_c8.py`). Lease-time tests use an injected clock.
+
+
+---
+
+## 20. M4–M9 implementation notes — from profile to review-ready outreach
+
+Everything in this section is deterministic and offline: **no model call, no network
+request, $0**. CareerOS prepares; the user reviews, submits and sends. The step-by-step
+guide for the user is [`OUTREACH_RUNBOOK.md`](OUTREACH_RUNBOOK.md).
+
+```
+profile.yaml ─▶ profile_facts (1 bullet = 1 fact), skills, style profile
+postings (manual / saved board JSON / gated fetch) ─▶ normalize, filter, dedupe ─▶ jobs
+jobs ─▶ analysis (skills, auth/grad/enrollment signals) ─▶ eligibility (A3) ─▶ match ─▶ shortlist
+shortlist ─▶ prepare: resume, cover letter, answers, outreach drafts ─▶ truthfulness + style
+          ─▶ ready_for_review ─▶ (user submits/sends) ─▶ tracking, follow-ups, report
+```
+
+### 20.1 M4 — evaluation harness and manual bridge
+
+`careeros eval --runs N` runs N seeded objectives through the Career Manager in a
+throwaway synthetic database and reports outcomes, simulated cost per objective, calls per
+objective, a reliability table (confidence bucket vs. acceptance), Brier score, expected
+calibration error and per (task type, model, effort) over/under-confidence. The figures
+describe the mock models and are labelled UNCALIBRATED for real providers. The exploration
+policy is deferred: with mock models it would only tune the simulation.
+
+The manual bridge (A5, `careeros bridge`) exports a self-contained prompt (facts with ids,
+posting, draft, strict rules) for any assistant the user already uses, and imports the
+reply only if it passes the truthfulness check against the same sources, keeps every
+`[[...]]` marker, and fits the length limit. Rejected replies change nothing. Exchanges are
+recorded in `bridge_exchanges`; no model call is made, so the safety gate is not involved.
+
+### 20.2 M5 — profile
+
+YAML or Markdown with YAML front matter (plus `## Writing sample:` sections). Every bullet
+becomes one `profile_fact` grouped by its entry. Re-import deactivates (never deletes) old
+facts so documents that cite them still resolve, and bumps the profile version (which
+invalidates eligibility and match rows keyed by version). Work authorization mirrors the
+file exactly: unlisted countries are `unknown`. Import of a personal dataset from inside a
+git working tree is refused. The style profile is a stylometric vector (sentence length
+mean and spread, word length, type-token ratio, punctuation, passive voice, first person,
+contractions, function words); distance is the mean scaled per-feature difference. The
+0.35 flag threshold is UNCALIBRATED.
+
+### 20.3 M6 — sources, analysis, eligibility
+
+See ADR 0009. Postings are normalized (role family, internship, countries, remote type,
+term), filtered by `search` config and target countries, and deduplicated by
+(source, external id) or (company, title, location, term). Analysis reads requirement and
+"nice to have" sections, and signals in the posting: authorization required, no
+sponsorship, citizenship/clearance, graduation window, enrollment. Eligibility compares
+those with what the user **confirmed**: any needed input that is unknown yields
+`needs_user_confirmation` with `unknown_inputs`; blocking criteria give `ineligible`;
+otherwise `eligible` (or `uncertain`, e.g. remote with no stated country). Limitation: a
+posting listing several countries must be satisfied for each target country listed.
+
+### 20.4 M7 — research and matching
+
+Research briefs are built from what CareerOS holds (about-us sentences in the company's
+postings, user notes with a required source) and cached per company for
+`search.research_ttl_days`; a repeat costs nothing and adding a note refreshes it. Every
+fact carries its `source_ref`. Matching: 0.45 TF-IDF similarity (posting vs. facts),
+0.35 required-skill coverage, 0.10 preferred coverage, 0.10 role-family preference; the
+components, rationale and most relevant facts are stored per profile version. The weights
+are starting values, UNCALIBRATED against real outcomes (the M9 report collects them).
+
+### 20.5 M8 — drafts and the truthfulness gate
+
+Resume bullets are the user's bullets verbatim, ordered by relevance. Cover letters and
+emails use fixed template wording plus fact sentences ("At <org>, I <bullet>"); skills are
+named only if both the posting asks for them and the profile has them. Reasons for
+interest, contact names and relationships are `[[...]]` markers for the user. The checker
+(`documents/truth.py`) rejects a sentence when: a number, spelled quantity, skill or proper
+noun is not in the allowed sources; in a first-person sentence, a number or skill is not in
+the user's own facts (the posting does not count as evidence about the user); or a
+first-person accomplishment does not overlap at least 60% with some fact. Role titles and
+organization names are treated as names, not claims. Residual risk: opinions and vague
+claims without names or numbers ("I am a fast learner") are not checkable this way; the
+templates avoid them and the bridge rejects replies that fill the user's markers.
+
+### 20.6 M9 — tracking and end-to-end
+
+Applications move `shortlisted → preparing → ready_for_review` under CareerOS; every later
+status (`submitted`, `interview`, ...) is recorded only by the user, and backwards moves
+need `--force`. Outreach rows are drafts until the user records `sent`; a follow-up is due
+after `search.follow_up_days` without a reply and is drafted once. Re-running the pipeline
+never rebuilds a package already handed to the user (it would overwrite their edits);
+`careeros prepare <job>` does so explicitly, versioning the documents. `apps report`
+gives response and reply rates, deadlines and due follow-ups, plus a static HTML dashboard
+in the data directory.
+
+### 20.7 Guard-test change
+
+`test_source_has_no_network_or_vendor_sdk_imports` (M2) forbade any network import. M6
+needs one (A4), so the test now allows exactly `urllib.request` in `jobs/sources.py`, whose
+fetching is off by default and tested; a new test checks the model layer never imports
+it. Every other module is still checked as before.
